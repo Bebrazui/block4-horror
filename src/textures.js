@@ -2548,96 +2548,206 @@ export function createVentGrilleMaterial() {
   });
 }
 
-// Лицевая панель главного электрощитка: трафарет 380В, шкала вольтметра, заклёпки, потёртость
+// Лицевая панель главного электрощитка: PBR молотковая эмаль, ржавчина, потёртости, вольтметр, трафарет 380В
 export function createPanelFaceMaterial() {
   return cached('panelFace', () => {
     const w = 512;
     const h = 560;
     const rand = mulberry32(6019);
+    const fbm = makeNoise2D(64, 6019);
     const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
+    const bump = document.createElement('canvas');
+    const rough = document.createElement('canvas');
+    const metal = document.createElement('canvas');
+    c.width = bump.width = rough.width = metal.width = w;
+    c.height = bump.height = rough.height = metal.height = h;
     const ctx = c.getContext('2d');
+    const bctx = bump.getContext('2d');
+    const rctx = rough.getContext('2d');
+    const mctx = metal.getContext('2d');
 
-    // Старая серо-болотная эмаль электрошкафа
-    ctx.fillStyle = '#2f322c';
-    ctx.fillRect(0, 0, w, h);
-    drawStains(ctx, w, h, rand, 18, 22, 20, 18, 0.32, 1.4);
+    const aImg = ctx.createImageData(w, h);
+    const bImg = bctx.createImageData(w, h);
+    const rImg = rctx.createImageData(w, h);
+    const mImg = mctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const n = fbm(u, v, 5, 6);
+        const nf = fbm(u + 0.31, v + 0.57, 4, 16);
+        const hammer = (nf - 0.5) * 20;
+        const edgeDist = Math.min(u, 1 - u, v, 1 - v);
+        const edgeWear = Math.max(0, 1 - edgeDist / 0.05) * nf;
+        const rust = Math.max(0, (n - 0.58) * 2.1 + (v > 0.78 ? (v - 0.78) * 1.4 : 0) * nf);
+
+        let rr = 48 + (n - 0.5) * 22 + hammer * 0.65;
+        let rg = 52 + (n - 0.5) * 20 + hammer * 0.65;
+        let rb = 45 + (n - 0.5) * 18 + hammer * 0.58;
+        rr = rr * (1 - rust * 0.65) + 96 * rust * 0.65 + edgeWear * 32;
+        rg = rg * (1 - rust * 0.65) + 49 * rust * 0.65 + edgeWear * 26;
+        rb = rb * (1 - rust * 0.65) + 29 * rust * 0.65 + edgeWear * 20;
+
+        const idx = (y * w + x) * 4;
+        aImg.data[idx] = Math.max(16, Math.min(180, rr));
+        aImg.data[idx + 1] = Math.max(16, Math.min(176, rg));
+        aImg.data[idx + 2] = Math.max(14, Math.min(168, rb));
+        aImg.data[idx + 3] = 255;
+
+        const hv = Math.max(0, Math.min(255, Math.round(135 + hammer * 2.2 - rust * 38)));
+        bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = hv;
+        bImg.data[idx + 3] = 255;
+
+        const rv = Math.max(90, Math.min(250, Math.round(168 + rust * 72 - edgeWear * 48)));
+        rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+        rImg.data[idx + 3] = 255;
+
+        const mv = Math.max(32, Math.min(215, Math.round(132 - rust * 88 + edgeWear * 68)));
+        mImg.data[idx] = mImg.data[idx + 1] = mImg.data[idx + 2] = mv;
+        mImg.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(aImg, 0, 0);
+    bctx.putImageData(bImg, 0, 0);
+    rctx.putImageData(rImg, 0, 0);
+    mctx.putImageData(mImg, 0, 0);
 
     // Внутренний утопленный шов дверцы
-    ctx.strokeStyle = 'rgba(10, 10, 9, 0.9)';
+    ctx.strokeStyle = 'rgba(10, 10, 9, 0.92)';
     ctx.lineWidth = 8;
     ctx.strokeRect(18, 18, w - 36, h - 36);
-    ctx.strokeStyle = 'rgba(88, 90, 80, 0.32)';
+    bctx.strokeStyle = '#303030';
+    bctx.lineWidth = 9;
+    bctx.strokeRect(18, 18, w - 36, h - 36);
+    ctx.strokeStyle = 'rgba(116, 118, 106, 0.30)';
     ctx.lineWidth = 2;
     ctx.strokeRect(26, 26, w - 52, h - 52);
 
-    // Утопленная тёмная ниша под 3 предохранителя
-    ctx.fillStyle = '#181816';
+    // Утопленная тёмная ниша под 3 предохранителя с копотью над контактами
+    ctx.fillStyle = '#151513';
     ctx.fillRect(62, 178, w - 124, 210);
-    ctx.strokeStyle = '#3d3e38';
+    bctx.fillStyle = '#242424';
+    bctx.fillRect(62, 178, w - 124, 210);
+    rctx.fillStyle = '#dadada';
+    rctx.fillRect(62, 178, w - 124, 210);
+    mctx.fillStyle = '#1c1c1c';
+    mctx.fillRect(62, 178, w - 124, 210);
+    ctx.strokeStyle = '#40413a';
     ctx.lineWidth = 4;
     ctx.strokeRect(62, 178, w - 124, 210);
+    for (let i = 0; i < 3; i++) {
+      const sx = 118 + i * 138;
+      const scorch = ctx.createRadialGradient(sx, 198, 4, sx, 198, 46);
+      scorch.addColorStop(0, 'rgba(10, 9, 8, 0.65)');
+      scorch.addColorStop(1, 'rgba(10, 9, 8, 0)');
+      ctx.fillStyle = scorch;
+      ctx.fillRect(sx - 50, 178, 100, 70);
+    }
 
-    // Трафаретная предупредительная надпись сверху (тот же шрифт, что на стенах)
-    ctx.fillStyle = 'rgba(156, 118, 52, 0.72)';
+    // Потёртая табличка 380 В с винтами и сколами
+    ctx.fillStyle = '#8d6c32';
     ctx.fillRect(66, 62, 176, 66);
+    ctx.strokeStyle = '#262116';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(66, 62, 176, 66);
+    bctx.fillStyle = '#c8c8c8';
+    bctx.fillRect(66, 62, 176, 66);
+    drawStains(ctx, w, h, rand, 12, 16, 18, 14, 0.34, 1.5);
     ctx.fillStyle = '#181612';
     ctx.font = 'bold 34px "Courier New", Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.fillText('380 В', 154, 96);
     ctx.font = 'bold 14px "Courier New", Consolas, monospace';
     ctx.fillText('ОПАСНО', 154, 118);
+    for (const [px, py] of [[74, 70], [234, 70], [74, 120], [234, 120]]) {
+      ctx.fillStyle = '#2b2820';
+      ctx.beginPath(); ctx.arc(px, py, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
 
-    // Аналоговый вольтметр сверху справа
+    // Аналоговый вольтметр сверху справа с пожелтевшим циферблатом, тенью стрелки и бликом стекла
     ctx.fillStyle = '#171715';
     ctx.beginPath(); ctx.arc(366, 98, 52, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#aca58f';
+    const dialG = ctx.createRadialGradient(362, 92, 6, 366, 98, 44);
+    dialG.addColorStop(0, '#c0b89e');
+    dialG.addColorStop(0.75, '#9d957d');
+    dialG.addColorStop(1, '#6e6856');
+    ctx.fillStyle = dialG;
     ctx.beginPath(); ctx.arc(366, 98, 42, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#201e1a';
     ctx.lineWidth = 2;
-    for (let i = 0; i <= 8; i++) {
-      const a = Math.PI * 1.15 + (i / 8) * Math.PI * 0.7;
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI * 1.15 + (i / 16) * Math.PI * 0.7;
+      const major = i % 2 === 0;
       ctx.beginPath();
-      ctx.moveTo(366 + Math.cos(a) * 28, 108 + Math.sin(a) * 28);
+      ctx.moveTo(366 + Math.cos(a) * (major ? 26 : 30), 108 + Math.sin(a) * (major ? 26 : 30));
       ctx.lineTo(366 + Math.cos(a) * 36, 108 + Math.sin(a) * 36);
       ctx.stroke();
     }
+    ctx.strokeStyle = 'rgba(138, 42, 34, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(366, 108, 37, Math.PI * 1.66, Math.PI * 1.85); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(368, 110); ctx.lineTo(342, 84); ctx.stroke();
     ctx.strokeStyle = '#8f2d2a';
     ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(366, 108);
-    ctx.lineTo(340, 82);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(366, 108); ctx.lineTo(340, 82); ctx.stroke();
     ctx.fillStyle = '#1b1a18';
+    ctx.beginPath(); ctx.arc(366, 108, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = 'bold 14px "Courier New", Consolas, monospace';
     ctx.fillText('V', 366, 126);
+    // Диагональный блик стекла
+    rctx.fillStyle = '#484848';
+    rctx.beginPath(); rctx.arc(366, 98, 42, 0, Math.PI * 2); rctx.fill();
+    ctx.strokeStyle = 'rgba(225, 232, 226, 0.16)';
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(336, 116); ctx.lineTo(392, 68); ctx.stroke();
 
-    // Подписи секций I / II / III под гнездами
-    ctx.fillStyle = 'rgba(176, 168, 146, 0.74)';
+    // Подписи секций и царапины
+    ctx.fillStyle = 'rgba(176, 168, 146, 0.72)';
     ctx.font = 'bold 20px "Courier New", Consolas, monospace';
     for (let i = 0; i < 3; i++) {
       ctx.fillText(['I', 'II', 'III'][i], 118 + i * 138, 412);
     }
-
-    // Нижняя маркировочная плашка
     ctx.fillStyle = 'rgba(138, 130, 108, 0.56)';
     ctx.font = 'bold 18px "Courier New", Consolas, monospace';
     ctx.fillText('ЩИТ ЛИФТА · Б-4', w * 0.5, 498);
 
-    // Заклёпки по краям
+    // Вертикальные потёртости, царапины и подтёки ржавчины от заклёпок
+    for (let s = 0; s < 42; s++) {
+      const sx = rand() * w;
+      const sy = rand() * h;
+      const len = 8 + rand() * 32;
+      ctx.strokeStyle = `rgba(148, 144, 134, ${0.07 + rand() * 0.12})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + (rand() - 0.5) * 14, sy + len);
+      ctx.stroke();
+    }
     for (const [rx, ry] of [[38, 38], [w - 38, 38], [38, h - 38], [w - 38, h - 38], [38, h * 0.5], [w - 38, h * 0.5]]) {
+      const drip = ctx.createLinearGradient(rx, ry, rx, ry + 34);
+      drip.addColorStop(0, 'rgba(92, 48, 28, 0.42)');
+      drip.addColorStop(1, 'rgba(92, 48, 28, 0)');
+      ctx.fillStyle = drip;
+      ctx.fillRect(rx - 3, ry, 6, 34);
       ctx.fillStyle = '#141412';
       ctx.beginPath(); ctx.arc(rx, ry, 6, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#50524a';
       ctx.beginPath(); ctx.arc(rx - 1, ry - 1, 3.6, 0, Math.PI * 2); ctx.fill();
+      bctx.fillStyle = '#f0f0f0';
+      bctx.beginPath(); bctx.arc(rx, ry, 6, 0, Math.PI * 2); bctx.fill();
     }
 
     return new THREE.MeshStandardMaterial({
       map: configureTexture(c, true, 1, 1),
-      roughness: 0.76,
-      metalness: 0.32,
-      envMapIntensity: 0.18,
+      bumpMap: configureTexture(bump, false, 1, 1),
+      bumpScale: 0.026,
+      roughnessMap: configureTexture(rough, false, 1, 1),
+      metalnessMap: configureTexture(metal, false, 1, 1),
+      roughness: 0.84,
+      metalness: 0.55,
+      envMapIntensity: 0.22,
     });
   });
 }

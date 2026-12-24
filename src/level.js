@@ -2056,15 +2056,18 @@ export function buildLevel(scene, stage = 1) {
     panelFront.position.z = -0.092;
     panelGroup.add(panelFront);
 
-    // Боковые петли и ручка-защёлка
+    // Боковые петли, тёмная защёлка и 3D-ободок вольтметра
     for (const hy of [-0.32, 0.32]) {
-      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.09, 8), chromeMat);
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.09, 8), darkMetalMat);
       hinge.position.set(0.475, hy, -0.09);
       panelGroup.add(hinge);
     }
-    const latch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.03), chromeMat);
+    const latch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.03), darkMetalMat);
     latch.position.set(-0.42, 0, -0.105);
     panelGroup.add(latch);
+    const meterBezel = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.011, 8, 22), darkTrimMat);
+    meterBezel.position.set(-0.202, 0.338, -0.096);
+    panelGroup.add(meterBezel);
 
     // 3 гнезда под предохранители с латунными зажимами и индикатором статуса
     const slotMeshes = [];

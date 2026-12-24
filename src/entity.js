@@ -1,33 +1,80 @@
 import * as THREE from 'three';
 import { findPath, worldToTile, tileToWorld, isWalkable } from './level.js';
 
-// Акустическая аномалия «Эхо».
-// Не гуманоидная кукла: вблизи читается как смещающийся тёмно-пылевой сгусток помех в воздухе,
-// обнаруживается по HRTF-шагам, дыханию, гаснущим лампам, наводкам на фонарь и толчкам предметов.
-function createAnomalyCloudTexture() {
-  const size = 128;
+// Процедурный шум для органичного дымового сгустка «Эхо» (без векторных кругов и палок)
+function makeHash2(x, y, seed) {
+  const v = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+  return v - Math.floor(v);
+}
+
+function vNoise(x, y, seed) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = makeHash2(ix, iy, seed);
+  const b = makeHash2(ix + 1, iy, seed);
+  const c = makeHash2(ix, iy + 1, seed);
+  const d = makeHash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+function fbm2(x, y, seed) {
+  return (
+    vNoise(x, y, seed) * 0.52 +
+    vNoise(x * 2.07, y * 2.07, seed + 13) * 0.28 +
+    vNoise(x * 4.31, y * 4.31, seed + 29) * 0.14 +
+    vNoise(x * 8.63, y * 8.63, seed + 53) * 0.06
+  );
+}
+
+function createAnomalySmokeTexture(isCore) {
+  const size = 256;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  g.addColorStop(0.0, 'rgba(18, 16, 15, 0.88)');
-  g.addColorStop(0.38, 'rgba(42, 40, 38, 0.56)');
-  g.addColorStop(0.68, 'rgba(128, 124, 114, 0.22)');
-  g.addColorStop(1.0, 'rgba(100, 98, 92, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  // Тонкие рваные нити помех, чтобы облако не выглядело идеальным кругом
-  ctx.strokeStyle = 'rgba(165, 160, 148, 0.16)';
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
-    const r0 = 16 + (i % 3) * 7;
-    const r1 = 40 + (i % 4) * 5;
-    ctx.beginPath();
-    ctx.moveTo(64 + Math.cos(a) * r0, 64 + Math.sin(a) * r0);
-    ctx.lineTo(64 + Math.cos(a + 0.18) * r1, 64 + Math.sin(a + 0.18) * r1);
-    ctx.stroke();
+  const img = ctx.createImageData(size, size);
+  const seed = isCore ? 41.3 : 89.7;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = (x / size - 0.5) * 2;
+      const ny = (y / size - 0.5) * 2;
+      const r = Math.hypot(nx, ny);
+      if (r >= 1.0) continue;
+
+      // Доменное искажение координат для рваных клубов дыма вместо ровного круга
+      const wx = fbm2(nx * 2.4 + 3.1, ny * 2.4 + 1.7, seed) - 0.5;
+      const wy = fbm2(nx * 2.4 + 7.4, ny * 2.4 + 5.2, seed + 7) - 0.5;
+      const n = fbm2(nx * 3.1 + wx * 2.1, ny * 3.1 + wy * 2.1, seed + 19);
+      const fine = fbm2(nx * 7.2 + wx * 1.4, ny * 7.2 + wy * 1.4, seed + 41);
+
+      const radial = Math.max(0, 1 - r);
+      const idx = (y * size + x) * 4;
+      if (isCore) {
+        const body = Math.max(0, radial * 1.25 - 0.18 + (n - 0.45) * 0.72);
+        const alpha = Math.pow(Math.min(1, body), 1.6) * Math.min(1, radial * 2.6);
+        const rim = Math.max(0, 1 - Math.abs(r - 0.48) * 3.2) * fine;
+        const tone = 8 + Math.round(rim * 72 + (fine - 0.3) * 18);
+        img.data[idx] = Math.max(4, Math.min(130, tone + 2));
+        img.data[idx + 1] = Math.max(4, Math.min(126, tone));
+        img.data[idx + 2] = Math.max(5, Math.min(124, tone - 2));
+        img.data[idx + 3] = Math.max(0, Math.min(255, Math.round(alpha * 235)));
+      } else {
+        const wisp = Math.max(0, (n - 0.34) * 1.65) * Math.pow(radial, 1.35);
+        const streak = 0.65 + fine * 0.55;
+        const alpha = Math.min(1, wisp * streak * 1.1);
+        const tone = 62 + Math.round(fine * 58);
+        img.data[idx] = tone + 3;
+        img.data[idx + 1] = tone;
+        img.data[idx + 2] = tone - 4;
+        img.data[idx + 3] = Math.max(0, Math.min(255, Math.round(alpha * 155)));
+      }
+    }
   }
+  ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -54,22 +101,25 @@ export class StalkerEntity {
     this.sensorTimer = 0;
     this.time = 0;
 
-    // Лёгкий визуальный след аномалии (3 смещающихся спрайта пылевой ряби — 0 кукольного вида,
-    // но игрок ВСЕГДА видит, где опасность, когда «Эхо» рядом или в луче фонаря)
+    // 4-слойный объёмный дым/пустота: плотное ядро + медленно вращающиеся пепельные пряди
     this.root = new THREE.Group();
     this.root.position.set(spawnPos.x, 0, spawnPos.z);
-    const tex = createAnomalyCloudTexture();
+    const coreTex = createAnomalySmokeTexture(true);
+    const wispTex = createAnomalySmokeTexture(false);
     this.cloudSprites = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
+      const isCore = i < 2;
       const mat = new THREE.SpriteMaterial({
-        map: tex,
+        map: isCore ? coreTex : wispTex,
         transparent: true,
-        opacity: 0.72 - i * 0.14,
+        opacity: isCore ? 0.84 - i * 0.14 : 0.42 - (i - 2) * 0.1,
         depthWrite: false,
+        rotation: i * 1.4,
       });
       const sp = new THREE.Sprite(mat);
-      sp.position.set(0, 0.75 + i * 0.48, 0);
-      sp.scale.set(1.05 + i * 0.28, 1.35 + i * 0.18, 1);
+      sp.position.set(0, 0.78 + i * 0.34, 0);
+      const bw = isCore ? 1.05 + i * 0.18 : 1.45 + (i - 2) * 0.3;
+      sp.scale.set(bw, bw * (isCore ? 1.38 : 1.25), 1);
       this.root.add(sp);
       this.cloudSprites.push(sp);
     }
@@ -246,18 +296,21 @@ export class StalkerEntity {
       }
     }
 
-    // Обновляем смещающийся пылевой след аномалии
+    // Обновляем клубящийся дым аномалии с разнонаправленным вращением и дыханием
     this.root.position.set(this.pos.x, 0, this.pos.z);
-    const chaseBoost = this.mode === 'chase' ? 1.28 : 1.0;
+    const chaseBoost = this.mode === 'chase' ? 1.25 : 1.0;
+    const flick = this.mode === 'chase' ? 0.9 + Math.sin(this.time * 19.0) * 0.1 : 1.0;
     for (let i = 0; i < this.cloudSprites.length; i++) {
       const sp = this.cloudSprites[i];
-      const ph = this.time * (2.6 + i * 0.9) + i * 2.1;
-      sp.position.x = Math.sin(ph) * (0.14 + i * 0.06) * chaseBoost;
-      sp.position.z = Math.cos(ph * 0.8) * (0.14 + i * 0.06) * chaseBoost;
-      sp.position.y = 0.72 + i * 0.48 + Math.sin(ph * 1.3) * 0.1;
-      const sc = (1.02 + i * 0.26 + Math.sin(ph * 1.7) * 0.12) * (dist < 4.0 ? 1.15 : 1.0);
-      sp.scale.set(sc, sc * 1.22, 1);
-      sp.material.opacity = (this.mode === 'chase' ? 0.76 : 0.48) - i * 0.12;
+      const isCore = i < 2;
+      const ph = this.time * (1.8 + i * 0.55) + i * 1.9;
+      sp.position.x = Math.sin(ph) * (isCore ? 0.08 : 0.16) * chaseBoost;
+      sp.position.z = Math.cos(ph * 0.78) * (isCore ? 0.08 : 0.16) * chaseBoost;
+      sp.position.y = (isCore ? 0.88 + i * 0.44 : 1.05 + (i - 2) * 0.36) + Math.sin(ph * 1.2) * 0.09;
+      const sc = (isCore ? 1.05 + i * 0.2 : 1.48 + (i - 2) * 0.28) * (1 + Math.sin(ph * 1.4) * 0.08) * (dist < 4.0 ? 1.12 : 1.0);
+      sp.scale.set(sc, sc * (isCore ? 1.38 : 1.22), 1);
+      sp.material.rotation += dt * (i % 2 === 0 ? 0.28 : -0.34) * chaseBoost;
+      sp.material.opacity = (isCore ? (this.mode === 'chase' ? 0.90 : 0.72) - i * 0.12 : (this.mode === 'chase' ? 0.52 : 0.34) - (i - 2) * 0.08) * flick;
     }
 
     let stepped = false;
