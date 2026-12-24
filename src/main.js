@@ -107,8 +107,10 @@ const calibBoxes = [
 ];
 
 const endScreen = document.getElementById('end-screen');
+const endPanel = document.getElementById('end-panel');
 const endTitle = document.getElementById('end-title');
 const endSubtitle = document.getElementById('end-subtitle');
+const endStats = document.getElementById('end-stats');
 const btnRetry = document.getElementById('btn-retry');
 
 const touchJoystick = document.getElementById('touch-joystick');
@@ -1481,24 +1483,45 @@ function endGame(type) {
   chapterCard.classList.add('hidden');
   endScreen.classList.remove('hidden');
 
-  if (type === 'win') {
+  const sec = Math.floor(game.elapsed);
+  const m = Math.floor(sec / 60);
+  const s = String(sec % 60).padStart(2, '0');
+  const timeStr = `${String(m).padStart(2, '0')}:${s}`;
+  const isWin = type === 'win';
+  if (endPanel) endPanel.classList.toggle('is-win', isWin);
+
+  if (isWin) {
     audio.playWindExit();
-    endTitle.textContent = 'Снаружи';
-    endTitle.className = 'title ok';
-    const sec = Math.floor(game.elapsed);
-    const m = Math.floor(sec / 60);
-    const s = String(sec % 60).padStart(2, '0');
-    endSubtitle.textContent = `Шлюз запечатан за спиной. Снаружи холодно и тихо — только из-под люка всё ещё слышен скрежет. Время: ${m}:${s} · Записок: ${game.notesRead.size}/3`;
+    endTitle.textContent = 'Выход';
+    endSubtitle.textContent = 'Шлюз закрылся за спиной.';
   } else {
-    endTitle.textContent = 'Связь потеряна';
-    endTitle.className = 'title danger';
-    const progress = game.stage === 1
-      ? `Секция II · предохранителей: ${game.fusesInstalled}/3`
-      : `Верхний шлюз · вентилей: ${level.valves.filter((v) => v.turned).length}/2`;
-    const cause = entity && entity.lastCause === 'sensor'
-      ? 'Датчик тревоги привлёк аномалию «Эхо»'
-      : 'Перехват аномалией «Эхо» — реагирует на свет и шум';
-    endSubtitle.textContent = `${cause} · ${progress} · Записок: ${game.notesRead.size}/3`;
+    endTitle.textContent = 'Вы погибли';
+    endSubtitle.textContent = entity && entity.lastCause === 'sensor'
+      ? 'Сработал датчик тревоги.'
+      : 'Эхо оказалось слишком близко.';
+  }
+
+  if (endStats) {
+    endStats.innerHTML = '';
+    const rows = game.stage === 1
+      ? [
+        ['Сектор', 'Секция II'],
+        ['Предохранители', `${game.fusesInstalled} / 3`],
+      ]
+      : [
+        ['Сектор', 'Верхний шлюз'],
+        ['Вентили', `${level.valves.filter((v) => v.turned).length} / 2`],
+      ];
+    rows.push(['Записки', `${game.notesRead.size} / 3`]);
+    rows.push(['Время', timeStr]);
+    for (const [k, v] of rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      endStats.appendChild(dt);
+      endStats.appendChild(dd);
+    }
   }
 }
 

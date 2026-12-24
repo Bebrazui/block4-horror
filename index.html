@@ -377,14 +377,15 @@
     </div>
 
     <!-- Экран завершения -->
-    <div id="end-screen" class="overlay hidden">
-      <div class="menu-panel">
-        <div class="menu-header">
-          <h2 id="end-title" class="title">Связь потеряна</h2>
-          <p id="end-subtitle" class="subtitle"></p>
+    <div id="end-screen" class="overlay end-overlay hidden">
+      <div id="end-panel" class="end-panel">
+        <div class="end-head">
+          <h2 id="end-title" class="end-title">Вы погибли</h2>
+          <p id="end-subtitle" class="end-subtitle"></p>
         </div>
-        <div class="menu-list">
-          <button id="btn-retry" class="btn btn-primary" type="button">
+        <dl id="end-stats" class="end-stats"></dl>
+        <div class="end-actions">
+          <button id="btn-retry" class="btn btn-primary end-btn" type="button">
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5" />
               <path d="M4 4v4.5h4.5" />
@@ -392,12 +393,12 @@
             <span>Повторить</span>
           </button>
 
-          <button id="btn-end-menu" class="btn" type="button">
+          <button id="btn-end-menu" class="btn end-btn" type="button">
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M3 11l9-7 9 7" />
               <path d="M5 10v10h14V10" />
             </svg>
-            <span>В главное меню</span>
+            <span>В меню</span>
           </button>
         </div>
       </div>

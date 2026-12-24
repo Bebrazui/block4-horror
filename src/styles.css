@@ -860,6 +860,84 @@ html.is-touch .hud-corner {
   gap: 6px;
 }
 
+/* Спокойный, сдержанный экран смерти/финала */
+.end-overlay {
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(8, 8, 8, 0.9);
+}
+
+.end-panel {
+  width: 100%;
+  max-width: 392px;
+  padding: var(--space-5);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-top: 2px solid var(--accent-danger);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.end-panel.is-win {
+  border-top-color: var(--accent-amber);
+}
+
+.end-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.end-title {
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.12;
+  color: var(--text-primary);
+}
+
+.end-subtitle {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.end-stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-2) 0;
+  row-gap: 8px;
+  column-gap: var(--space-4);
+  font-size: 13px;
+}
+
+.end-stats dt {
+  color: var(--text-muted);
+}
+
+.end-stats dd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  text-align: right;
+}
+
+.end-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.end-btn {
+  justify-content: center;
+  text-align: center;
+  padding: 11px var(--space-3);
+}
+
 .touch-icon {
   width: 20px;
   height: 20px;
