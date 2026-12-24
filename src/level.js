@@ -23,6 +23,7 @@ import {
   createNotePaperMaterial,
   createVentGrilleMaterial,
   createPanelFaceMaterial,
+  createBrokenConcreteMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -587,50 +588,155 @@ export function buildLevel(scene, stage = 1) {
     else aoFloorMatrices.push(m);
   };
 
-  const rebarMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.88, metalness: 0.45, envMapIntensity: 0.14 });
-  const chipMat = new THREE.MeshStandardMaterial({ color: 0x262623, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.08 });
-  const rebarGeo = new THREE.CylinderGeometry(0.011, 0.01, 0.34, 6);
-  const chipGeo = new THREE.DodecahedronGeometry(0.14, 0);
-  const rubbleGeo = new THREE.DodecahedronGeometry(0.065, 0);
-  const breakChipMatrices = [];
+  const rebarMat = createRustMetalMaterial([88, 52, 34]);
+  const brokenConcreteMat = createBrokenConcreteMaterial();
+  const rubbleGeo = new THREE.DodecahedronGeometry(0.052, 1);
   const breakRebarMatrices = [];
   const breakRubbleMatrices = [];
+  const chippedMatCache = new Map();
+  const getChippedMat = (baseMat) => {
+    if (!chippedMatCache.has(baseMat)) {
+      const m = baseMat.clone();
+      m.vertexColors = true;
+      chippedMatCache.set(baseMat, m);
+    }
+    return chippedMatCache.get(baseMat);
+  };
   const tmpEuler = new THREE.Euler();
 
-  const addCornerBreak = (cx, cz, sx, sz, seed) => {
-    const h = (n) => Math.abs(Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1;
-    const baseY = 0.25 + h(1) * 1.45;
-    const count = 3 + Math.floor(h(2) * 3);
-    for (let i = 0; i < count; i++) {
-      const y = baseY + i * (0.14 + h(3 + i) * 0.18);
-      if (y > WALL_H - 0.35) break;
-      const ox = -sx * (0.04 + h(10 + i) * 0.08);
-      const oz = -sz * (0.04 + h(20 + i) * 0.08);
-      tmpPos.set(cx + ox, y, cz + oz);
-      tmpEuler.set(h(30 + i) * 3.1, h(40 + i) * 3.1, h(50 + i) * 3.1);
-      tmpQuat.setFromEuler(tmpEuler);
-      breakChipMatrices.push(
-        new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(0.85 + h(60 + i) * 0.9, 0.7 + h(70 + i) * 1.1, 0.8 + h(80 + i) * 0.85))
-      );
+  // Строим реальный выщербленный угол прямо в геометрии блока стены (без накладных «камней» снаружи)
+  const buildChippedWallMesh = (wx, wz, baseMat, corners, seedBase) => {
+    const halfX = TILE * 0.5;
+    const halfZ = TILE * 0.5;
+    const halfY = WALL_H * 0.5;
+    const g = new THREE.BoxGeometry(TILE, WALL_H, TILE, 16, 26, 16);
+    const pos = g.attributes.position;
+    const norm = g.attributes.normal;
+    const uv = g.attributes.uv;
+
+    // Сгущаем вертикальные кольца к краям (шаг ~2 см на кромке угла вместо 22 см) и пересчитываем UV без растяжки
+    const remap = (t) => Math.sign(t) * (1 - Math.pow(1 - Math.abs(t), 2.15));
+    for (let i = 0; i < pos.count; i++) {
+      const x = remap(pos.getX(i) / halfX) * halfX;
+      const y = pos.getY(i);
+      const z = remap(pos.getZ(i) / halfZ) * halfZ;
+      pos.setXYZ(i, x, y, z);
+      const nx = norm.getX(i);
+      const nz = norm.getZ(i);
+      if (nx > 0.5) uv.setXY(i, 0.5 - z / TILE, 0.5 + y / WALL_H);
+      else if (nx < -0.5) uv.setXY(i, 0.5 + z / TILE, 0.5 + y / WALL_H);
+      else if (nz > 0.5) uv.setXY(i, 0.5 + x / TILE, 0.5 + y / WALL_H);
+      else if (nz < -0.5) uv.setXY(i, 0.5 - x / TILE, 0.5 + y / WALL_H);
     }
-    // 1–2 торчащие ржавые арматурины из разлома
-    const rods = 1 + (h(90) > 0.45 ? 1 : 0);
-    for (let k = 0; k < rods; k++) {
-      const ry = baseY + 0.12 + k * 0.22;
-      tmpPos.set(cx - sx * (0.05 + k * 0.03), Math.min(WALL_H - 0.4, ry), cz - sz * (0.05 + k * 0.03));
-      tmpEuler.set((h(95 + k) - 0.5) * 0.55, h(99 + k) * 3.1, (h(103 + k) - 0.5) * 0.55);
-      tmpQuat.setFromEuler(tmpEuler);
-      breakRebarMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
+
+    const specs = corners.map(([kx, kz], idx) => {
+      const seed = seedBase + idx * 97 + kx * 13 + kz * 29;
+      const h = (n) => Math.abs(Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1;
+      return {
+        kx,
+        kz,
+        seed,
+        h,
+        yCenter: 0.78 + h(1) * 0.92,
+        halfH: 0.36 + h(2) * 0.34,
+        reach: 0.19 + h(3) * 0.15,
+        maxDepth: 0.09 + h(4) * 0.06,
+      };
+    });
+
+    const nonIdx = g.toNonIndexed();
+    g.dispose();
+    const p = nonIdx.attributes.position;
+    const colors = new Float32Array(p.count * 3);
+
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i);
+      let y = p.getY(i);
+      let z = p.getZ(i);
+      const wy = y + halfY;
+      let cr = 1;
+      let cg = 1;
+      let cb = 1;
+
+      for (const sp of specs) {
+        const dx = halfX - sp.kx * x;
+        const dz = halfZ - sp.kz * z;
+        // Не трогаем цоколь и потолочный карниз
+        if (wy < 0.28 || wy > WALL_H - 0.28 || dx > sp.reach + 0.07 || dz > sp.reach + 0.07) continue;
+
+        const yNorm = (wy - sp.yCenter) / sp.halfH;
+        const absY = Math.abs(yNorm);
+        if (absY >= 1.18) continue;
+
+        // Ломаный контур скола по высоте (без ровного овала)
+        const jagY = Math.sin(wy * 13.7 + sp.seed) * 0.22 + Math.sin(wy * 29.3 + sp.seed * 1.7) * 0.14;
+        const localReach = sp.reach * Math.max(0.25, 1.0 + jagY - absY * absY * 0.62);
+        const cornerDist = Math.hypot(dx, dz);
+        const edgeRatio = cornerDist / Math.max(0.06, localReach);
+        const vEnv = Math.max(0, 1 - Math.pow(absY / 1.05, 2.2));
+        const hEnv = Math.max(0, 1 - edgeRatio);
+
+        if (vEnv > 0 && hEnv > 0) {
+          const rock = 0.68 + 0.32 * Math.sin(wy * 21.1 + (dx - dz) * 18.7 + sp.seed * 2.3);
+          const depth = sp.maxDepth * Math.pow(vEnv, 0.72) * Math.pow(hEnv, 0.68) * rock;
+          if (depth > 0.004) {
+            x -= sp.kx * depth * 0.72;
+            z -= sp.kz * depth * 0.72;
+            const shade = 0.26 + 0.18 * (1 - Math.min(1, depth / sp.maxDepth));
+            cr = shade * 1.04;
+            cg = shade * 0.99;
+            cb = shade * 0.91;
+          }
+        } else if (edgeRatio >= 1.0 && edgeRatio < 1.24 && absY < 1.12) {
+          // Тонкая светлая каёмка сколотой краски/штукатурки по кромке
+          cr = Math.min(cr, 0.86);
+          cg = Math.min(cg, 0.84);
+          cb = Math.min(cb, 0.78);
+        }
+      }
+
+      p.setXYZ(i, x, y, z);
+      colors[i * 3] = cr;
+      colors[i * 3 + 1] = cg;
+      colors[i * 3 + 2] = cb;
     }
-    // Пара сколотых кусков бетона у основания угла
-    for (let r = 0; r < 2; r++) {
-      tmpPos.set(cx - sx * (0.18 + h(110 + r) * 0.28), 0.035, cz - sz * (0.18 + h(120 + r) * 0.28));
-      tmpEuler.set(h(130 + r) * 3, h(140 + r) * 3, h(150 + r) * 3);
-      tmpQuat.setFromEuler(tmpEuler);
-      const rs = 0.65 + h(160 + r) * 0.95;
-      breakRubbleMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(rs, rs * 0.62, rs * 0.85)));
+
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    nonIdx.computeVertexNormals();
+    const mesh = new THREE.Mesh(nonIdx, getChippedMat(baseMat));
+    mesh.position.set(wx, halfY, wz);
+    mesh.receiveShadow = true;
+    levelGroup.add(mesh);
+
+    // Тонкая ржавая арматура ВНУТРИ выемки + мелкий щебень строго НА ПОЛУ под углом
+    for (const sp of specs) {
+      const rodCount = 1 + (sp.h(9) > 0.42 ? 1 : 0);
+      const span = sp.halfH * 1.48;
+      for (let k = 0; k < rodCount; k++) {
+        const off = k === 0 ? 0 : 0.032;
+        const rx = wx + sp.kx * (halfX - sp.maxDepth * 0.34 - (k === 1 ? off : 0));
+        const rz = wz + sp.kz * (halfZ - sp.maxDepth * 0.34 - (k === 0 ? 0 : 0.008));
+        tmpPos.set(rx, sp.yCenter + (sp.h(12 + k) - 0.5) * 0.08, rz);
+        tmpEuler.set((sp.h(15 + k) - 0.5) * 0.14, sp.h(18 + k) * 3.1, (sp.h(21 + k) - 0.5) * 0.14);
+        tmpQuat.setFromEuler(tmpEuler);
+        breakRebarMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(1, span, 1)));
+      }
+      const chips = 3 + Math.floor(sp.h(30) * 3);
+      for (let m = 0; m < chips; m++) {
+        const ang = sp.h(35 + m) * Math.PI * 0.5;
+        const dist = 0.08 + sp.h(45 + m) * 0.34;
+        const cx = wx + sp.kx * (halfX + Math.cos(ang) * dist);
+        const cz = wz + sp.kz * (halfZ + Math.sin(ang) * dist);
+        const rs = 0.42 + sp.h(55 + m) * 0.88;
+        const ryScale = rs * (0.34 + sp.h(65 + m) * 0.28);
+        tmpPos.set(cx, ryScale * 0.032, cz);
+        tmpEuler.set(sp.h(70 + m) * 3, sp.h(75 + m) * 3, sp.h(80 + m) * 3);
+        tmpQuat.setFromEuler(tmpEuler);
+        breakRubbleMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(rs, ryScale, rs * 0.82)));
+      }
     }
   };
+  const rebarGeo = new THREE.CylinderGeometry(0.0068, 0.0064, 1.0, 6);
 
   for (let r = 0; r < MAP_ROWS; r++) {
     for (let c = 0; c < MAP_COLS; c++) {
@@ -640,11 +746,33 @@ export function buildLevel(scene, stage = 1) {
       if (ACTIVE_MAP[r][c] === '#') {
         const useStencil = stencilTargets.has(`${c},${r}`);
         const pickVar = (c * 7 + r * 13) % 4;
-        tmpMat.makeTranslation(wx, WALL_H * 0.5, wz);
-        if (useStencil) wallBuckets.stencil.push(tmpMat.clone());
-        else if (pickVar === 0) wallBuckets.mat.push(tmpMat.clone());
-        else if (pickVar === 1) wallBuckets.alt.push(tmpMat.clone());
-        else wallBuckets.clean.push(tmpMat.clone());
+        const baseMat = useStencil
+          ? wallStencilMat
+          : pickVar === 0
+            ? wallMat
+            : pickVar === 1
+              ? wallAltMat
+              : wallCleanMat;
+
+        const damagedCorners = [];
+        if (!useStencil) {
+          for (const [kx, kz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            if (isWalkable(c + kx, r) && isWalkable(c, r + kz) && isWalkable(c + kx, r + kz)) {
+              const hash = ((c * 19 + r * 23 + (kx + 2) * 11 + (kz + 2) * 13 + stage * 7) % 9);
+              if (hash < 4) damagedCorners.push([kx, kz]);
+            }
+          }
+        }
+
+        if (damagedCorners.length > 0) {
+          buildChippedWallMesh(wx, wz, baseMat, damagedCorners, c * 43 + r * 29 + stage * 17);
+        } else {
+          tmpMat.makeTranslation(wx, WALL_H * 0.5, wz);
+          if (useStencil) wallBuckets.stencil.push(tmpMat.clone());
+          else if (pickVar === 0) wallBuckets.mat.push(tmpMat.clone());
+          else if (pickVar === 1) wallBuckets.alt.push(tmpMat.clone());
+          else wallBuckets.clean.push(tmpMat.clone());
+        }
 
         const box = {
           minX: wx - TILE * 0.5,
@@ -759,23 +887,12 @@ export function buildLevel(scene, stage = 1) {
           [1, 1, !isWalkable(c + 1, r) && !isWalkable(c, r + 1)],
         ];
         for (const [sx, sz, hasCorner] of cornerPairs) {
-          if (hasCorner) {
-            const cx = wx + sx * (TILE * 0.465);
-            const cz = wz + sz * (TILE * 0.465);
-            pushTr(trimBuckets.pilaster, cx, WALL_H * 0.5, cz);
-            pushTr(trimBuckets.cap, cx, WALL_H - 0.07, cz);
-            pushTr(trimBuckets.foot, cx, 0.12, cz);
-            if ((c * 13 + r * 7 + sx * 3 + sz * 5 + stage * 11) % 5 === 0) {
-              addCornerBreak(cx, cz, sx, sz, c * 31 + r * 17 + sx * 7 + sz * 3 + stage);
-            }
-          } else if (isWalkable(c + sx, r) && isWalkable(c, r + sz) && !isWalkable(c + sx, r + sz)) {
-            // Выступающий внешний угол коридора — рваный скол бетона и арматура (~45% углов)
-            if ((c * 19 + r * 23 + sx * 11 + sz * 13 + stage * 7) % 9 < 4) {
-              const cx = wx + sx * (TILE * 0.5);
-              const cz = wz + sz * (TILE * 0.5);
-              addCornerBreak(cx, cz, sx, sz, c * 43 + r * 29 + sx * 5 + sz * 9 + stage);
-            }
-          }
+          if (!hasCorner) continue;
+          const cx = wx + sx * (TILE * 0.465);
+          const cz = wz + sz * (TILE * 0.465);
+          pushTr(trimBuckets.pilaster, cx, WALL_H * 0.5, cz);
+          pushTr(trimBuckets.cap, cx, WALL_H - 0.07, cz);
+          pushTr(trimBuckets.foot, cx, 0.12, cz);
         }
 
         // Провода ТОЛЬКО между двумя реальными клеммными коробками с сальниками (не из пустоты!)
@@ -887,9 +1004,8 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(pilasterGeo, wallMat, trimBuckets.pilaster, false);
   makeInstanced(capGeo, darkTrimMat, trimBuckets.cap, false);
   makeInstanced(footGeo, darkTrimMat, trimBuckets.foot, false);
-  makeInstanced(chipGeo, chipMat, breakChipMatrices, false);
   makeInstanced(rebarGeo, rebarMat, breakRebarMatrices, false);
-  makeInstanced(rubbleGeo, chipMat, breakRubbleMatrices, false);
+  makeInstanced(rubbleGeo, brokenConcreteMat, breakRubbleMatrices, false);
 
   // Лужи на полу
   const puddleCoords = [

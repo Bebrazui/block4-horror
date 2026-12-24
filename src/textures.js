@@ -2576,6 +2576,74 @@ export function createEdgeAOTexture() {
   });
 }
 
+// Сырой сколотый бетон с щебнем и микротрещинами (для обломков на полу у разломов углов)
+export function createBrokenConcreteMaterial() {
+  return cached('brokenConcrete', () => {
+    const size = 256;
+    const fbm = makeNoise2D(64, 5179);
+    const rand = mulberry32(5179);
+    const albedo = document.createElement('canvas');
+    const bump = document.createElement('canvas');
+    const rough = document.createElement('canvas');
+    albedo.width = bump.width = rough.width = size;
+    albedo.height = bump.height = rough.height = size;
+    const actx = albedo.getContext('2d');
+    const bctx = bump.getContext('2d');
+    const rctx = rough.getContext('2d');
+    const aImg = actx.createImageData(size, size);
+    const bImg = bctx.createImageData(size, size);
+    const rImg = rctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const v = y / size;
+        const n1 = fbm(u, v, 5, 5);
+        const n2 = fbm(u + 0.31, v + 0.73, 4, 14);
+        const grit = (rand() - 0.5) * 18;
+        const base = 66 + (n1 - 0.5) * 44 + (n2 - 0.5) * 28 + grit;
+        const idx = (y * size + x) * 4;
+        aImg.data[idx] = Math.max(24, Math.min(130, base * 1.02));
+        aImg.data[idx + 1] = Math.max(22, Math.min(126, base * 0.99));
+        aImg.data[idx + 2] = Math.max(20, Math.min(120, base * 0.92));
+        aImg.data[idx + 3] = 255;
+        const hVal = Math.max(0, Math.min(255, Math.round(n1 * 150 + n2 * 95 + (rand() - 0.5) * 35)));
+        bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = hVal;
+        bImg.data[idx + 3] = 255;
+        const rv = Math.max(210, Math.min(255, Math.round(238 - n2 * 24)));
+        rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+        rImg.data[idx + 3] = 255;
+      }
+    }
+    actx.putImageData(aImg, 0, 0);
+    bctx.putImageData(bImg, 0, 0);
+    rctx.putImageData(rImg, 0, 0);
+    // Мелкие зёрна щебня и крошки внутри слома
+    for (let i = 0; i < 65; i++) {
+      const px = rand() * size;
+      const py = rand() * size;
+      const rad = 1.5 + rand() * 3.8;
+      const tone = 42 + Math.floor(rand() * 58);
+      actx.fillStyle = `rgb(${tone + 4}, ${tone + 1}, ${tone - 3})`;
+      actx.beginPath();
+      actx.arc(px, py, rad, 0, Math.PI * 2);
+      actx.fill();
+      bctx.fillStyle = `rgb(${150 + Math.floor(rand() * 80)}, ${150 + Math.floor(rand() * 80)}, 180)`;
+      bctx.beginPath();
+      bctx.arc(px, py, rad, 0, Math.PI * 2);
+      bctx.fill();
+    }
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(albedo, true, 1, 1),
+      bumpMap: configureTexture(bump, false, 1, 1),
+      bumpScale: 0.04,
+      roughnessMap: configureTexture(rough, false, 1, 1),
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.08,
+    });
+  });
+}
+
 // Неравномерная декаль масляного/влажного пятна для разбивки повторяющейся плитки пола
 export function createFloorGrimeTexture() {
   return cached('floorGrime', () => {
