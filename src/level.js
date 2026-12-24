@@ -37,6 +37,9 @@ import {
   createOfficeFloorMaterial,
   createClockFaceMaterial,
   createMonitorScreenMaterial,
+  createKeyboardMaterial,
+  createBinderSpineMaterial,
+  createFolderCoverMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -1245,8 +1248,8 @@ export function buildLevel(scene, stage = 1) {
           }
         }
 
-        // Мелкий 3D-мусор и обломки бетона у стен (реальные выпуклые ConvexPolyhedron-тела!)
-        if ((c * 7 + r * 13) % 3 === 0) {
+        // Мелкий 3D-мусор и обломки бетона у стен (не внутри офиса!)
+        if (!isOfficeTile && (c * 7 + r * 13) % 3 === 0) {
           const debrisCount = 2 + ((c + r) % 2);
           for (let di = 0; di < debrisCount; di++) {
             const ang = ((c * 17 + r * 29 + di * 11) % 100) / 100 * Math.PI * 2;
@@ -1534,7 +1537,7 @@ export function buildLevel(scene, stage = 1) {
   const puddleCoords = [
     [2, 1, 1.05],
     [5, 2, 1.15],
-    [9, 2, 0.95],
+    ...(stage === 1 ? [] : [[9, 2, 0.95]]),
     [3, 5, 1.1],
     [6, 5, 1.35],
     [9, 5, 1.0],
@@ -1841,8 +1844,11 @@ export function buildLevel(scene, stage = 1) {
   addBarrel(1 * TILE - 0.62, 2 * TILE + 1.22, 'red');
 
   addCrate(7 * TILE + 1.2, 1 * TILE - 1.1, 0, 1.0, 0.85, 0.8, -0.06, true, 1);
-  addBoxProp(9 * TILE - 1.25, 1 * TILE - 0.9, 0.65, 2.2, 1.4, metalMat);
-  addBarrel(11 * TILE + 1.25, 2 * TILE + 0.7, 'red');
+  if (stage !== 1) {
+    // В Главе 1 тайлы (9, 1) — Офис 104, а (11, 2) — стена; ставим шкаф/бочку только в Главе 2
+    addBoxProp(9 * TILE - 1.25, 1 * TILE - 0.9, 0.65, 2.2, 1.4, metalMat);
+    addBarrel(11 * TILE + 1.25, 2 * TILE + 0.7, 'red');
+  }
 
   addCrate(1 * TILE - 1.2, 7 * TILE + 1.1, 0, 0.85, 0.85, 0.85, 0.08, true, 2);
   addBarrel(3 * TILE + 1.2, 7 * TILE - 1.1, 'olive');
@@ -2553,17 +2559,30 @@ export function buildLevel(scene, stage = 1) {
 
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2f23, roughness: 0.88, metalness: 0.04 });
     const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x3d4340, roughness: 0.62, metalness: 0.58 });
-    const folderMatA = new THREE.MeshStandardMaterial({ color: 0x4b3f30, roughness: 0.9, metalness: 0.02 });
-    const folderMatB = new THREE.MeshStandardMaterial({ color: 0x34413a, roughness: 0.9, metalness: 0.02 });
-    const folderMatC = new THREE.MeshStandardMaterial({ color: 0x563932, roughness: 0.9, metalness: 0.02 });
-    const plasticMat = new THREE.MeshStandardMaterial({ color: 0x625c4e, roughness: 0.68, metalness: 0.08 });
+    const folderMatA = new THREE.MeshStandardMaterial({ color: 0x4b3f30, roughness: 0.92, metalness: 0.02 });
+    const folderMatB = new THREE.MeshStandardMaterial({ color: 0x34413a, roughness: 0.92, metalness: 0.02 });
+    const folderMatC = new THREE.MeshStandardMaterial({ color: 0x563932, roughness: 0.92, metalness: 0.02 });
+    const spineMatA = createBinderSpineMaterial('#4b3f30', 'a');
+    const spineMatB = createBinderSpineMaterial('#34413a', 'b');
+    const spineMatC = createBinderSpineMaterial('#563932', 'c');
+    const folderCoverMat = createFolderCoverMaterial();
+    const keyboardMat = createKeyboardMaterial();
+    const paperEdgeMat = new THREE.MeshStandardMaterial({ color: 0xa39a84, roughness: 0.96 });
+    const coffeeMat = new THREE.MeshStandardMaterial({ color: 0x1a120d, roughness: 0.25, metalness: 0.05 });
+    const ledGreenMat = new THREE.MeshStandardMaterial({ color: 0x4b7444, emissive: 0x3b6334, emissiveIntensity: 0.9 });
+    const penMatA = new THREE.MeshStandardMaterial({ color: 0x6e312a, roughness: 0.65 });
+    const penMatB = new THREE.MeshStandardMaterial({ color: 0x364a5e, roughness: 0.65 });
+    const penMatC = new THREE.MeshStandardMaterial({ color: 0x8f7438, roughness: 0.65 });
+    const archiveBoxMat = new THREE.MeshStandardMaterial({ color: 0x5c4e3c, roughness: 0.95 });
+    const plasticMat = new THREE.MeshStandardMaterial({ color: 0x625c4e, roughness: 0.72, metalness: 0.06 });
     const deskLampShadeMat = new THREE.MeshStandardMaterial({ color: 0x2c362a, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide });
-    const lampBulbMat = new THREE.MeshStandardMaterial({ color: 0xdcc396, emissive: 0xc29c60, emissiveIntensity: 0.95, roughness: 0.3 });
+    const lampBulbMat = new THREE.MeshStandardMaterial({ color: 0xdcc396, emissive: 0xc29c60, emissiveIntensity: 0.85, roughness: 0.3 });
     const matRugMat = new THREE.MeshStandardMaterial({ color: 0x2e2a24, roughness: 0.98, metalness: 0.0 });
     const trashMat = new THREE.MeshStandardMaterial({ color: 0x353b38, roughness: 0.68, metalness: 0.52, side: THREE.DoubleSide });
+    const mugMat = new THREE.MeshStandardMaterial({ color: 0x6c6556, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide });
     officeDisposableMats.push(
-      woodMat, cabinetMat, folderMatA, folderMatB, folderMatC,
-      plasticMat, deskLampShadeMat, lampBulbMat, matRugMat, trashMat
+      woodMat, cabinetMat, folderMatA, folderMatB, folderMatC, paperEdgeMat, coffeeMat, ledGreenMat,
+      penMatA, penMatB, penMatC, archiveBoxMat, plasticMat, deskLampShadeMat, lampBulbMat, matRugMat, trashMat, mugMat
     );
 
     // Внутренняя обшивка стен офиса тайл-к-тайлу (без растяжения текстуры и без бетонных болтов)
@@ -2694,63 +2713,135 @@ export function buildLevel(scene, stage = 1) {
     colliders.push({ minX: deskX - 0.78, maxX: deskX + 0.78, minZ: deskZ - 0.36, maxZ: deskZ + 0.36 });
     const ty = officeDesk.topY;
 
-    // Реквизит на столе: бумаги, папка, ЭЛТ-монитор, клавиатура, телефон, кружка, стакан с ручками
-    levelGroup.add(createNoteMesh(deskX - 0.02, deskZ + 0.12, ty + 0.005, 0.18, notePaperMat));
-    levelGroup.add(createNoteMesh(deskX + 0.16, deskZ + 0.16, ty + 0.008, -0.14, notePaperMat));
-    const binder = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.036, 0.31), folderMatC);
-    binder.position.set(deskX - 0.42, ty + 0.018, deskZ + 0.18);
-    binder.rotation.y = 0.25;
-    levelGroup.add(binder);
+    // Реквизит на столе: ничего не пересекается, всё проработано по геометрии и текстурам
+    levelGroup.add(createNoteMesh(deskX + 0.16, deskZ + 0.11, ty + 0.005, 0.16, notePaperMat));
+    levelGroup.add(createNoteMesh(deskX + 0.25, deskZ + 0.20, ty + 0.008, -0.11, notePaperMat));
 
-    // Старый ЭЛТ-монитор (слева на столе, развёрнут к стулу)
-    const monX = deskX - 0.46;
-    const monZ = deskZ - 0.10;
+    // Красная картонная папка «ЖУРНАЛ · БЛОК 4» (отдельно слева на ближнем углу, с торчащими листами)
+    const binderGroup = new THREE.Group();
+    binderGroup.position.set(deskX - 0.56, ty, deskZ + 0.20);
+    binderGroup.rotation.y = 0.26;
+    const binderCover = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.032, 0.30), folderCoverMat);
+    binderCover.position.y = 0.016;
+    const binderPages = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.022, 0.28), paperEdgeMat);
+    binderPages.position.set(0.016, 0.016, 0.004);
+    binderGroup.add(binderCover, binderPages);
+    levelGroup.add(binderGroup);
+
+    // Старый ЭЛТ-монитор с толстой 4-сторонней рамкой, углублённым экраном, светодиодом, кнопками и вентиляцией
+    const monX = deskX - 0.44;
+    const monZ = deskZ - 0.13;
     const monGroup = new THREE.Group();
     monGroup.position.set(monX, ty, monZ);
-    monGroup.rotation.y = 0.28;
-    const monBase = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.035, 0.22), plasticMat);
-    monBase.position.set(0, 0.018, 0);
-    const monNeck = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.10), darkTrimMat);
-    monNeck.position.set(0, 0.06, 0);
-    const monBody = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.30, 0.30), plasticMat);
-    monBody.position.set(0, 0.23, -0.02);
-    const monBack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.10), plasticMat);
-    monBack.position.set(0, 0.23, -0.19);
-    const monScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.29, 0.22), monitorScreenMat);
-    monScreen.position.set(0, 0.235, 0.132);
-    monGroup.add(monBase, monNeck, monBody, monBack, monScreen);
+    monGroup.rotation.y = 0.24;
+    const monParts = [
+      placeGeo(new THREE.BoxGeometry(0.26, 0.032, 0.22), 0, 0.016, 0),
+      placeGeo(new THREE.BoxGeometry(0.13, 0.055, 0.11), 0, 0.058, -0.01),
+      placeGeo(new THREE.BoxGeometry(0.36, 0.30, 0.26), 0, 0.23, -0.04),
+      placeGeo(new THREE.BoxGeometry(0.26, 0.22, 0.11), 0, 0.23, -0.21),
+      // Выпуклая рамка вокруг экрана (4 бруска)
+      placeGeo(new THREE.BoxGeometry(0.36, 0.035, 0.036), 0, 0.362, 0.105),
+      placeGeo(new THREE.BoxGeometry(0.36, 0.048, 0.036), 0, 0.104, 0.105),
+      placeGeo(new THREE.BoxGeometry(0.035, 0.24, 0.036), -0.162, 0.236, 0.105),
+      placeGeo(new THREE.BoxGeometry(0.035, 0.24, 0.036), 0.162, 0.236, 0.105),
+    ];
+    monGroup.add(new THREE.Mesh(mergeGeoList(monParts), plasticMat));
+    const monVentParts = [];
+    for (let vi = 0; vi < 5; vi++) {
+      monVentParts.push(placeGeo(new THREE.BoxGeometry(0.008, 0.12, 0.016), -0.181, 0.25, -0.12 + vi * 0.032));
+      monVentParts.push(placeGeo(new THREE.BoxGeometry(0.008, 0.12, 0.016), 0.181, 0.25, -0.12 + vi * 0.032));
+    }
+    monVentParts.push(placeGeo(new THREE.BoxGeometry(0.022, 0.014, 0.016), 0.11, 0.104, 0.125));
+    monVentParts.push(placeGeo(new THREE.BoxGeometry(0.014, 0.014, 0.014), 0.075, 0.104, 0.125));
+    monVentParts.push(placeGeo(new THREE.BoxGeometry(0.014, 0.014, 0.014), 0.052, 0.104, 0.125));
+    monGroup.add(new THREE.Mesh(mergeGeoList(monVentParts), darkTrimMat));
+    const monLed = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.008), ledGreenMat);
+    monLed.position.set(0.145, 0.104, 0.124);
+    monGroup.add(monLed);
+    const monScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.228), monitorScreenMat);
+    monScreen.position.set(0, 0.236, 0.092);
+    monGroup.add(monScreen);
     levelGroup.add(monGroup);
 
-    // Клавиатура
-    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.14), plasticMat);
-    kb.position.set(deskX - 0.18, ty + 0.01, deskZ + 0.18);
-    kb.rotation.y = 0.08;
+    // Клавиатура строго перед монитором с текстурой отдельных клавиш и нормальным наклоном
+    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.024, 0.155), [plasticMat, plasticMat, keyboardMat, plasticMat, plasticMat, plasticMat]);
+    kb.position.set(deskX - 0.14, ty + 0.015, deskZ + 0.19);
+    kb.rotation.set(0.06, 0.06, 0);
     levelGroup.add(kb);
-    const kbKeys = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.01, 0.10), darkTrimMat);
-    kbKeys.position.set(deskX - 0.18, ty + 0.022, deskZ + 0.18);
-    kbKeys.rotation.y = 0.08;
-    levelGroup.add(kbKeys);
 
-    // Телефонный аппарат
-    const phX = deskX + 0.42;
-    const phZ = deskZ + 0.14;
-    const phoneParts = [
-      placeGeo(new THREE.BoxGeometry(0.18, 0.06, 0.20), phX, ty + 0.03, phZ),
-      placeGeo(new THREE.BoxGeometry(0.22, 0.032, 0.05), phX, ty + 0.075, phZ - 0.02),
-    ];
-    levelGroup.add(new THREE.Mesh(mergeGeoList(phoneParts), darkTrimMat));
+    // Телефонный аппарат: наклонный корпус, цифровая панель, изогнутая трубка и витой провод
+    const phX = deskX + 0.44;
+    const phZ = deskZ + 0.13;
+    const phoneG = new THREE.Group();
+    phoneG.position.set(phX, ty, phZ);
+    phoneG.rotation.y = -0.22;
+    const phoneBase = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.052, 0.20), darkTrimMat);
+    phoneBase.position.y = 0.026;
+    const phoneSlope = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.026, 0.14), darkTrimMat);
+    phoneSlope.position.set(0, 0.052, 0.022);
+    phoneSlope.rotation.x = 0.24;
+    const keyBtns = [];
+    for (let kr = 0; kr < 4; kr++) {
+      for (let kc = 0; kc < 3; kc++) {
+        keyBtns.push(placeGeo(new THREE.BoxGeometry(0.024, 0.010, 0.018), -0.032 + kc * 0.032, 0.068 - kr * 0.006, 0.005 + kr * 0.024));
+      }
+    }
+    phoneG.add(new THREE.Mesh(mergeGeoList(keyBtns), plasticMat));
+    const handsetCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.088, 0.082, -0.04),
+      new THREE.Vector3(-0.05, 0.098, -0.04),
+      new THREE.Vector3(0.05, 0.098, -0.04),
+      new THREE.Vector3(0.088, 0.082, -0.04),
+    ]);
+    phoneG.add(phoneBase, phoneSlope, new THREE.Mesh(new THREE.TubeGeometry(handsetCurve, 12, 0.018, 8, false), darkTrimMat));
+    for (const hx of [-0.092, 0.092]) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.026, 10), darkTrimMat);
+      cap.position.set(hx, 0.078, -0.04);
+      phoneG.add(cap);
+    }
+    const cordPts = [];
+    for (let i = 0; i <= 18; i++) {
+      const t = i / 18;
+      cordPts.push(new THREE.Vector3(-0.095 - Math.sin(t * Math.PI) * 0.045, 0.035 + Math.cos(i * 1.4) * 0.012, -0.04 + t * 0.12 + Math.sin(i * 1.4) * 0.012));
+    }
+    phoneG.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cordPts), 24, 0.0045, 6, false), darkTrimMat));
+    levelGroup.add(phoneG);
 
-    // Кружка и стакан для ручек
-    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.035, 0.085, 12), plasticMat);
-    mug.position.set(deskX + 0.22, ty + 0.043, deskZ - 0.02);
-    levelGroup.add(mug);
-    const penCup = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.032, 0.095, 10), cabinetMat);
-    penCup.position.set(deskX + 0.56, ty + 0.048, deskZ - 0.04);
+    // Полая кружка с кофе и ручкой
+    const mugX = deskX + 0.18;
+    const mugZ = deskZ - 0.06;
+    const mugWall = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.035, 0.086, 14, 1, true), mugMat);
+    mugWall.position.set(mugX, ty + 0.043, mugZ);
+    const mugCoffee = new THREE.Mesh(new THREE.CircleGeometry(0.036, 12), coffeeMat);
+    mugCoffee.rotation.x = -Math.PI * 0.5;
+    mugCoffee.position.set(mugX, ty + 0.068, mugZ);
+    const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0055, 7, 12, Math.PI * 1.3), mugMat);
+    mugHandle.position.set(mugX + 0.038, ty + 0.044, mugZ);
+    mugHandle.rotation.z = -Math.PI * 0.65;
+    levelGroup.add(mugWall, mugCoffee, mugHandle);
+
+    // Стакан для ручек с торчащими карандашами
+    const cupX = deskX + 0.58;
+    const cupZ = deskZ - 0.04;
+    const penCup = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.032, 0.094, 10, 1, true), trashMat);
+    penCup.position.set(cupX, ty + 0.047, cupZ);
     levelGroup.add(penCup);
+    const penSpecs = [
+      [0.008, 0.006, 0.14, 0.18, penMatA],
+      [-0.010, 0.004, -0.16, 0.12, penMatB],
+      [0.002, -0.010, 0.08, -0.22, penMatC],
+      [-0.006, -0.005, -0.12, -0.14, darkTrimMat],
+    ];
+    for (const [px, pz, rx, rz, pMat] of penSpecs) {
+      const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.14, 6), pMat);
+      pen.position.set(cupX + px, ty + 0.085, cupZ + pz);
+      pen.rotation.set(rx, 0, rz);
+      levelGroup.add(pen);
+    }
 
-    // Детализированная настольная лампа (гнутая стойка, плафон-колокол, колба, мягкий свет БЕЗ выбеленного блика на доске!)
-    const lX = deskX + 0.50;
-    const lZ = deskZ - 0.18;
+    // Детализированная настольная лампа (гнутая стойка строго входит в макушку плафона)
+    const lX = deskX + 0.46;
+    const lZ = deskZ - 0.20;
     const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.095, 0.026, 16), darkMetalMat);
     lampBase.position.set(lX, ty + 0.013, lZ);
     levelGroup.add(lampBase);
@@ -2758,27 +2849,27 @@ export function buildLevel(scene, stage = 1) {
     lampBtn.position.set(lX - 0.04, ty + 0.028, lZ + 0.04);
     levelGroup.add(lampBtn);
     const armCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(lX, ty + 0.025, lZ),
-      new THREE.Vector3(lX + 0.03, ty + 0.22, lZ - 0.02),
-      new THREE.Vector3(lX - 0.08, ty + 0.34, lZ + 0.06),
-      new THREE.Vector3(lX - 0.12, ty + 0.30, lZ + 0.10),
+      new THREE.Vector3(lX, ty + 0.024, lZ),
+      new THREE.Vector3(lX + 0.02, ty + 0.22, lZ - 0.01),
+      new THREE.Vector3(lX - 0.08, ty + 0.33, lZ + 0.07),
+      new THREE.Vector3(lX - 0.135, ty + 0.305, lZ + 0.105),
     ]);
     levelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(armCurve, 12, 0.010, 8, false), darkMetalMat));
     const shadeProfile = [
-      new THREE.Vector2(0.022, 0.075),
-      new THREE.Vector2(0.042, 0.065),
+      new THREE.Vector2(0.016, 0.078),
+      new THREE.Vector2(0.042, 0.068),
       new THREE.Vector2(0.088, 0.025),
-      new THREE.Vector2(0.105, 0.0),
+      new THREE.Vector2(0.106, 0.0),
     ];
     const deskLampShade = new THREE.Mesh(new THREE.LatheGeometry(shadeProfile, 18), deskLampShadeMat);
     deskLampShade.position.set(lX - 0.12, ty + 0.23, lZ + 0.10);
-    deskLampShade.rotation.z = 0.22;
+    deskLampShade.rotation.z = 0.20;
     levelGroup.add(deskLampShade);
-    const deskBulb = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), lampBulbMat);
-    deskBulb.position.set(lX - 0.12, ty + 0.245, lZ + 0.10);
+    const deskBulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), lampBulbMat);
+    deskBulb.position.set(lX - 0.12, ty + 0.242, lZ + 0.10);
     levelGroup.add(deskBulb);
     const deskLight = new THREE.PointLight(0xd2aa70, 1.05, 4.2, 2.0);
-    deskLight.position.set(lX - 0.16, ty + 0.22, lZ + 0.16);
+    deskLight.position.set(lX - 0.16, ty + 0.21, lZ + 0.16);
     levelGroup.add(deskLight);
 
     // Офисное кресло (5-лучевая крестовина, слегка развёрнуто)
@@ -2823,7 +2914,7 @@ export function buildLevel(scene, stage = 1) {
     clockFace.position.set(deskX - 0.92, 1.92, offMinZ + 0.052);
     levelGroup.add(clockFace);
 
-    // Металлическая картотека у западной стены (9, 1) — 4 ящика, один чуть выдвинут
+    // Металлическая картотека у западной стены (9, 1) — 4 ящика с бирками и бумагами в открытом ящике
     const cabX = 9 * TILE - 1.44;
     const cabZ = 1 * TILE - 0.45;
     const cabW = 0.58;
@@ -2831,20 +2922,27 @@ export function buildLevel(scene, stage = 1) {
     const cabH = 1.42;
     const cabParts = [placeGeo(new THREE.BoxGeometry(cabW, cabH, cabD), cabX, cabH * 0.5, cabZ)];
     const handleParts = [];
+    const labelCards = [];
     for (let di = 0; di < 4; di++) {
-      const pull = di === 1 ? 0.11 : 0.0;
+      const pull = di === 1 ? 0.14 : 0.0;
       const dy = 0.21 + di * 0.33;
       cabParts.push(placeGeo(new THREE.BoxGeometry(0.03, 0.29, cabD - 0.08), cabX + cabW * 0.5 + 0.015 + pull, dy, cabZ));
-      handleParts.push(placeGeo(new THREE.BoxGeometry(0.035, 0.024, 0.14), cabX + cabW * 0.5 + 0.042 + pull, dy + 0.04, cabZ));
+      handleParts.push(placeGeo(new THREE.BoxGeometry(0.035, 0.022, 0.14), cabX + cabW * 0.5 + 0.044 + pull, dy - 0.01, cabZ));
+      handleParts.push(placeGeo(new THREE.BoxGeometry(0.014, 0.068, 0.12), cabX + cabW * 0.5 + 0.034 + pull, dy + 0.075, cabZ));
+      labelCards.push(placeGeo(new THREE.BoxGeometry(0.008, 0.048, 0.098), cabX + cabW * 0.5 + 0.040 + pull, dy + 0.075, cabZ));
       if (pull > 0) {
         cabParts.push(placeGeo(new THREE.BoxGeometry(pull + 0.04, 0.22, cabD - 0.14), cabX + cabW * 0.5 + pull * 0.5, dy - 0.02, cabZ));
+        for (let fi = 0; fi < 4; fi++) {
+          labelCards.push(placeGeo(new THREE.BoxGeometry(0.01, 0.18, cabD - 0.24), cabX + cabW * 0.5 + 0.03 + fi * 0.028, dy + 0.05, cabZ));
+        }
       }
     }
     levelGroup.add(new THREE.Mesh(mergeGeoList(cabParts), cabinetMat));
     levelGroup.add(new THREE.Mesh(mergeGeoList(handleParts), brassMat));
-    colliders.push({ minX: cabX - cabW * 0.5, maxX: cabX + cabW * 0.5 + 0.06, minZ: cabZ - cabD * 0.5, maxZ: cabZ + cabD * 0.5 });
+    levelGroup.add(new THREE.Mesh(mergeGeoList(labelCards), paperEdgeMat));
+    colliders.push({ minX: cabX - cabW * 0.5, maxX: cabX + cabW * 0.5 + 0.08, minZ: cabZ - cabD * 0.5, maxZ: cabZ + cabD * 0.5 });
 
-    // Архивный стеллаж у восточной стены (11, 1) с папками-скоросшивателями и коробками
+    // Архивный стеллаж у восточной стены (11, 1): угловые косынки, крестовина, подпятники, коробки и папки с корешками
     const shX = 11 * TILE + 1.48;
     const shZ = 1 * TILE + 0.42;
     const shW = 0.46;
@@ -2853,33 +2951,76 @@ export function buildLevel(scene, stage = 1) {
     const shelfParts = [];
     for (const sx of [shX - shW * 0.5 + 0.03, shX + shW * 0.5 - 0.03]) {
       for (const sz of [shZ - shLen * 0.5 + 0.03, shZ + shLen * 0.5 - 0.03]) {
-        shelfParts.push(placeGeo(new THREE.BoxGeometry(0.04, shH, 0.04), sx, shH * 0.5, sz));
+        shelfParts.push(placeGeo(new THREE.BoxGeometry(0.042, shH, 0.042), sx, shH * 0.5, sz));
+        shelfParts.push(placeGeo(new THREE.BoxGeometry(0.072, 0.022, 0.072), sx, 0.011, sz));
       }
     }
     for (let si = 0; si < 5; si++) {
-      shelfParts.push(placeGeo(new THREE.BoxGeometry(shW, 0.03, shLen), shX, 0.12 + si * 0.45, shZ));
-    }
-    levelGroup.add(new THREE.Mesh(mergeGeoList(shelfParts), cabinetMat));
-    const folA = [], folB = [], folC = [];
-    const shRand = ((stage * 37) % 100) + 1;
-    for (let si = 0; si < 4; si++) {
-      const sy = 0.14 + si * 0.45;
-      let cursor = shZ - shLen * 0.44;
-      for (let fi = 0; fi < 14 && cursor < shZ + shLen * 0.42; fi++) {
-        const hSeed = ((si * 29 + fi * 17 + shRand) % 10);
-        if (hSeed === 4) { cursor += 0.14; continue; } // реальный пропуск на полке
-        const thick = 0.055 + (hSeed % 3) * 0.015;
-        const fh = 0.27 + (hSeed % 4) * 0.025;
-        const geo = placeGeo(new THREE.BoxGeometry(0.28, fh, thick), shX - 0.02, sy + fh * 0.5, cursor + thick * 0.5);
-        if (hSeed % 3 === 0) folA.push(geo);
-        else if (hSeed % 3 === 1) folB.push(geo);
-        else folC.push(geo);
-        cursor += thick + 0.014;
+      const py = 0.12 + si * 0.45;
+      shelfParts.push(placeGeo(new THREE.BoxGeometry(shW, 0.028, shLen), shX, py, shZ));
+      for (const sz of [shZ - shLen * 0.5 + 0.09, shZ + shLen * 0.5 - 0.09]) {
+        shelfParts.push(placeGeo(new THREE.BoxGeometry(shW - 0.08, 0.038, 0.018), shX, py - 0.032, sz));
       }
     }
+    for (const sign of [-1, 1]) {
+      const brace = new THREE.BoxGeometry(0.014, 0.028, Math.hypot(shLen - 0.16, shH - 0.24));
+      brace.rotateX(sign * Math.atan2(shH - 0.24, shLen - 0.16));
+      brace.translate(shX + shW * 0.5 - 0.012, shH * 0.5, shZ);
+      shelfParts.push(brace);
+    }
+    levelGroup.add(new THREE.Mesh(mergeGeoList(shelfParts), cabinetMat));
+
+    const folA = [], folB = [], folC = [];
+    const spA = [], spB = [], spC = [];
+    const archBoxes = [];
+    const shRand = ((stage * 37) % 100) + 1;
+    for (let si = 0; si < 4; si++) {
+      const sy = 0.135 + si * 0.45;
+      let cursor = shZ - shLen * 0.45;
+      const maxCur = shZ + shLen * 0.44;
+      if (si === 0 || si === 3) {
+        const bx = shX - 0.02;
+        const bz = si === 0 ? shZ - 0.48 : shZ + 0.50;
+        archBoxes.push(placeGeo(new THREE.BoxGeometry(0.34, 0.26, 0.42), bx, sy + 0.13, bz));
+        archBoxes.push(placeGeo(new THREE.BoxGeometry(0.355, 0.045, 0.435), bx, sy + 0.245, bz));
+        if (si === 0) cursor = shZ - 0.18;
+      }
+      for (let fi = 0; fi < 16 && cursor < maxCur - (si === 3 ? 0.52 : 0.04); fi++) {
+        const hSeed = ((si * 29 + fi * 17 + shRand) % 11);
+        if (hSeed === 4) { cursor += 0.12; continue; }
+        const thick = 0.056 + (hSeed % 3) * 0.014;
+        const fh = 0.26 + (hSeed % 4) * 0.024;
+        const jitterX = ((hSeed % 5) - 2) * 0.012;
+        const tilt = hSeed === 7 ? 0.08 : 0;
+        const cx = shX - 0.02 + jitterX;
+        const cy = sy + fh * 0.5;
+        const cz = cursor + thick * 0.5;
+        const g = new THREE.BoxGeometry(0.28, fh, thick);
+        const sg = new THREE.PlaneGeometry(thick, fh);
+        sg.rotateY(-Math.PI * 0.5);
+        sg.translate(-0.141, 0, 0);
+        if (tilt) {
+          g.rotateX(tilt);
+          sg.rotateX(tilt);
+        }
+        g.translate(cx, cy, cz);
+        sg.translate(cx, cy, cz);
+        if (hSeed % 3 === 0) { folA.push(g); spA.push(sg); }
+        else if (hSeed % 3 === 1) { folB.push(g); spB.push(sg); }
+        else { folC.push(g); spC.push(sg); }
+        cursor += thick + 0.012;
+      }
+    }
+    const stackY = 0.135 + 1 * 0.45;
+    folA.push(placeGeo(new THREE.BoxGeometry(0.28, 0.058, 0.24), shX - 0.02, stackY + 0.029, shZ + 0.58));
+    folC.push(placeGeo(new THREE.BoxGeometry(0.28, 0.054, 0.24), shX - 0.03, stackY + 0.086, shZ + 0.57));
     if (folA.length) levelGroup.add(new THREE.Mesh(mergeGeoList(folA), folderMatA));
     if (folB.length) levelGroup.add(new THREE.Mesh(mergeGeoList(folB), folderMatB));
     if (folC.length) levelGroup.add(new THREE.Mesh(mergeGeoList(folC), folderMatC));
+    if (spA.length) levelGroup.add(new THREE.Mesh(mergeGeoList(spA), spineMatA));
+    if (spB.length) levelGroup.add(new THREE.Mesh(mergeGeoList(spB), spineMatB));
+    if (spC.length) levelGroup.add(new THREE.Mesh(mergeGeoList(spC), spineMatC));
+    if (archBoxes.length) levelGroup.add(new THREE.Mesh(mergeGeoList(archBoxes), archiveBoxMat));
     colliders.push({ minX: shX - shW * 0.5, maxX: shX + shW * 0.5, minZ: shZ - shLen * 0.5, maxZ: shZ + shLen * 0.5 });
   } else {
     // Глава 2: 2 запорных вентиля в дальних северных залах (напротив лифта!)

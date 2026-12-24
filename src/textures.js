@@ -855,25 +855,25 @@ export function createOfficeWallMaterial() {
     drawStains(actx, s, s, rand, 32, 34, 30, 22, 0.26, 2.0);
     drawStains(actx, s, s, rand, 12, 20, 20, 16, 0.32, 1.3);
 
-    // Мелкая зернистость штукатурки/бумаги
-    for (let i = 0; i < 4500; i++) {
+    // Мелкая зернистость штукатурки/бумаги (без «пупырей» под косым светом)
+    for (let i = 0; i < 3200; i++) {
       const gx = rand() * s;
       const gy = rand() * s;
       const v = rand() < 0.5 ? 255 : 0;
-      actx.fillStyle = `rgba(${v},${v},${v},0.03)`;
+      actx.fillStyle = `rgba(${v},${v},${v},0.022)`;
       actx.fillRect(gx, gy, 2, 2);
-      hctx.fillStyle = `rgba(${v},${v},${v},0.08)`;
+      hctx.fillStyle = `rgba(${v},${v},${v},0.028)`;
       hctx.fillRect(gx, gy, 2, 2);
     }
 
     return new THREE.MeshStandardMaterial({
       map: configureTexture(a, true, 1, 1),
-      normalMap: configureTexture(buildNormalCanvas(h, 1.9), false, 1, 1),
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalMap: configureTexture(buildNormalCanvas(h, 1.15), false, 1, 1),
+      normalScale: new THREE.Vector2(0.28, 0.28),
       roughnessMap: configureTexture(r, false, 1, 1),
-      roughness: 0.92,
-      metalness: 0.03,
-      envMapIntensity: 0.14,
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.12,
     });
   });
 }
@@ -1145,19 +1145,215 @@ export function createMonitorScreenMaterial() {
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     for (let y = 0; y < h; y += 3) ctx.fillRect(0, y, w, 1);
     // Приглушённый выгоревший текст (без неона!)
-    ctx.fillStyle = 'rgba(84, 112, 82, 0.32)';
+    ctx.fillStyle = 'rgba(98, 134, 96, 0.52)';
     ctx.font = 'bold 14px "Courier New", monospace';
-    ctx.fillText('БЛОК 4 · ДЕЖУРН.', 22, 34);
-    ctx.fillText('ПИТАНИЕ: СБОЙ', 22, 62);
-    ctx.fillText('ЛИФТ: БЛОК.', 22, 86);
-    ctx.fillText('СВЯЗЬ: НЕТ', 22, 110);
+    ctx.fillText('БЛОК 4 · ДЕЖУРН.', 22, 36);
+    ctx.fillText('ПИТАНИЕ: СБОЙ', 22, 64);
+    ctx.fillText('ЛИФТ: БЛОК.', 22, 90);
+    ctx.fillText('СВЯЗЬ: НЕТ', 22, 116);
+    ctx.fillStyle = 'rgba(110, 148, 108, 0.48)';
+    ctx.fillRect(22, 134, 10, 14);
+    const monTex = configureTexture(c, true, 1, 1);
     return new THREE.MeshStandardMaterial({
-      map: configureTexture(c, true, 1, 1),
-      emissive: new THREE.Color(0x1f2e1f),
-      emissiveMap: configureTexture(c, true, 1, 1),
-      emissiveIntensity: 0.45,
+      map: monTex,
+      emissive: new THREE.Color(0x283e28),
+      emissiveMap: monTex,
+      emissiveIntensity: 0.72,
       roughness: 0.25,
       metalness: 0.2,
+    });
+  });
+}
+
+// Старая офисная клавиатура с реальной сеткой клавиш и рельефом
+export function createKeyboardMaterial() {
+  return cached('keyboardTop', () => {
+    const w = 512;
+    const h = 192;
+    const rand = mulberry32(8831);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = w;
+    c.height = hc.height = h;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+
+    // Утопленная тёмная подложка под клавишами
+    ctx.fillStyle = '#2e2b25';
+    ctx.fillRect(0, 0, w, h);
+    hctx.fillStyle = '#383838';
+    hctx.fillRect(0, 0, w, h);
+
+    // Светлая бежевая рамка корпуса
+    ctx.strokeStyle = '#6c6556';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    hctx.strokeStyle = '#c8c8c8';
+    hctx.lineWidth = 10;
+    hctx.strokeRect(5, 5, w - 10, h - 10);
+
+    const drawKey = (x, y, kw, kh, darker = false) => {
+      const tint = Math.floor((rand() - 0.5) * 14);
+      const base = darker ? 72 : 108;
+      ctx.fillStyle = `rgb(${base + tint},${base - 4 + tint},${base - 14 + tint})`;
+      ctx.fillRect(x + 2, y + 2, kw - 4, kh - 4);
+      // Фаска сверху
+      ctx.fillStyle = darker ? 'rgba(130,124,112,0.22)' : 'rgba(182,174,154,0.34)';
+      ctx.fillRect(x + 3, y + 3, kw - 6, 4);
+      // Тёмный низ клавиши
+      ctx.fillStyle = 'rgba(20,18,15,0.45)';
+      ctx.fillRect(x + 2, y + kh - 5, kw - 4, 3);
+      // Едва заметная буква
+      if (kw < 80) {
+        ctx.fillStyle = 'rgba(28,26,22,0.55)';
+        ctx.fillRect(x + 7, y + 9, Math.min(10, kw - 14), 2.5);
+      }
+      hctx.fillStyle = '#dcdcdc';
+      hctx.fillRect(x + 3, y + 3, kw - 6, kh - 6);
+    };
+
+    // Верхний ряд F1-F12
+    drawKey(16, 16, 26, 24, true);
+    for (let i = 0; i < 4; i++) drawKey(58 + i * 27, 16, 26, 24);
+    for (let i = 0; i < 4; i++) drawKey(174 + i * 27, 16, 26, 24);
+    for (let i = 0; i < 4; i++) drawKey(290 + i * 27, 16, 26, 24);
+    // Индикаторы светодиодов над NumPad
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i === 0 ? '#3a4a36' : '#262420';
+      ctx.fillRect(424 + i * 22, 22, 10, 5);
+    }
+    // Основной алфавитный блок (4 ряда)
+    const rows = [
+      { y: 48, xs: [16, 43, 70, 97, 124, 151, 178, 205, 232, 259, 286, 313, 340], lastW: 52 },
+      { y: 76, xs: [16, 56, 83, 110, 137, 164, 191, 218, 245, 272, 299, 326, 353], firstW: 38, lastW: 39 },
+      { y: 104, xs: [16, 62, 89, 116, 143, 170, 197, 224, 251, 278, 305, 332], firstW: 44, lastW: 60 },
+      { y: 132, xs: [16, 70, 97, 124, 151, 178, 205, 232, 259, 286, 313, 340], firstW: 52, lastW: 52 },
+    ];
+    rows.forEach((row) => {
+      row.xs.forEach((kx, i) => {
+        const kw = i === 0 && row.firstW ? row.firstW : i === row.xs.length - 1 && row.lastW ? row.lastW : 26;
+        drawKey(kx, row.y, kw, 27, i === 0 || i === row.xs.length - 1);
+      });
+    });
+    // Нижний ряд с длинным пробелом
+    drawKey(16, 160, 38, 24, true);
+    drawKey(56, 160, 34, 24, true);
+    drawKey(92, 160, 174, 24, false); // Space
+    drawKey(268, 160, 34, 24, true);
+    drawKey(304, 160, 36, 24, true);
+    drawKey(342, 160, 50, 24, true);
+    // NumPad справа
+    for (let r = 0; r < 5; r++) {
+      for (let col = 0; col < 4; col++) {
+        drawKey(404 + col * 24, 48 + r * 27, 23, 25, col === 3 || r === 0);
+      }
+    }
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 2.2), false, 1, 1),
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+  });
+}
+
+// Корешок архивной папки-скоросшивателя с этикеткой, номером дела и металлическим кольцом
+export function createBinderSpineMaterial(tintHex = '#4b3f30', key = 'a') {
+  return cached(`binderSpine_${key}`, () => {
+    const w = 96;
+    const h = 384;
+    const rand = mulberry32(4300 + key.charCodeAt(0) * 19);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = w;
+    c.height = hc.height = h;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+    ctx.fillStyle = tintHex;
+    ctx.fillRect(0, 0, w, h);
+    hctx.fillStyle = '#909090';
+    hctx.fillRect(0, 0, w, h);
+    // Потёртая картонка по краям корешка
+    ctx.fillStyle = 'rgba(20,16,12,0.34)';
+    ctx.fillRect(0, 0, 8, h);
+    ctx.fillRect(w - 8, 0, 8, h);
+    ctx.fillStyle = 'rgba(180,170,150,0.12)';
+    ctx.fillRect(10, 0, 3, h);
+    // Кармашек-этикетка сверху
+    ctx.fillStyle = '#a89f86';
+    ctx.fillRect(14, 48, w - 28, 128);
+    ctx.strokeStyle = 'rgba(32,28,22,0.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(14, 48, w - 28, 128);
+    hctx.fillStyle = '#c8c8c8';
+    hctx.fillRect(14, 48, w - 28, 128);
+    // Полосы и штамп дела
+    ctx.fillStyle = '#25221c';
+    ctx.fillRect(22, 66, w - 44, 5);
+    ctx.fillStyle = 'rgba(38,34,28,0.62)';
+    for (let ly = 86; ly < 156; ly += 14) {
+      ctx.fillRect(22, ly, 24 + rand() * 26, 4);
+    }
+    // Нижняя тёмная полоса-усилитель
+    ctx.fillStyle = 'rgba(18,16,14,0.42)';
+    ctx.fillRect(0, 212, w, 18);
+    // Металлическое отверстие-люверс для пальца
+    ctx.fillStyle = '#181614';
+    ctx.beginPath(); ctx.arc(w * 0.5, h - 68, 16, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#6f6c62';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(w * 0.5, h - 68, 16, 0, Math.PI * 2); ctx.stroke();
+    hctx.fillStyle = '#202020';
+    hctx.beginPath(); hctx.arc(w * 0.5, h - 68, 14, 0, Math.PI * 2); hctx.fill();
+    drawStains(ctx, w, h, rand, 12, 24, 20, 14, 0.28, 1.5);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 1.8), false, 1, 1),
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughness: 0.90,
+      metalness: 0.04,
+    });
+  });
+}
+
+// Обложка красной картонной папки «Журнал Б-4» на столе
+export function createFolderCoverMaterial() {
+  return cached('folderCover', () => {
+    const w = 256;
+    const h = 320;
+    const rand = mulberry32(7411);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#583430';
+    ctx.fillRect(0, 0, w, h);
+    drawStains(ctx, w, h, rand, 18, 22, 14, 12, 0.34, 1.2);
+    // Тёмный тканевый корешок слева
+    ctx.fillStyle = '#2e1d1b';
+    ctx.fillRect(0, 0, 28, h);
+    // Потёртая рамка
+    ctx.strokeStyle = 'rgba(180,150,130,0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(36, 18, w - 50, h - 36);
+    // Бумажная этикетка по центру
+    ctx.fillStyle = '#aba188';
+    ctx.fillRect(62, 68, 144, 72);
+    ctx.strokeStyle = '#3b3226';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(62, 68, 144, 72);
+    ctx.fillStyle = '#26211a';
+    ctx.font = 'bold 16px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ЖУРНАЛ', 134, 96);
+    ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.fillText('БЛОК 4 · 104', 134, 120);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.90,
+      metalness: 0.02,
     });
   });
 }
