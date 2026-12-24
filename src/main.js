@@ -126,8 +126,8 @@ const syncTouchClass = () => {
   isTouch = coarseMQ.matches;
   document.documentElement.classList.toggle('is-touch', isTouch);
   if (mobileRenderRefs) {
-    if (mobileRenderRefs.bloomPass) mobileRenderRefs.bloomPass.enabled = !isTouch;
-    mobileRenderRefs.flashlight.castShadow = !isTouch;
+    if (mobileRenderRefs.bloomPass) mobileRenderRefs.bloomPass.enabled = !isTouch && settings.bloom;
+    mobileRenderRefs.flashlight.castShadow = settings.shadows;
     renderer.setPixelRatio(getRenderPixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
   }
@@ -384,13 +384,17 @@ if (!useNativeMobileAA) {
 }
 
 const renderFrame = () => {
+  // На бюджетных ПК (пресет «Низкое» + выключенный bloom) обходим весь EffectComposer для +30–60% FPS
+  if (isTouch || !composer || (!settings.bloom && settings.gfxPreset === 'low')) {
+    renderer.render(scene, camera);
+    return;
+  }
   if (lensPass) {
     lensPass.uniforms.uTime.value = performance.now() * 0.001;
     const thr = Math.max(game.threatCharge || 0, lastEntityDist < 6.5 ? (1 - lastEntityDist / 6.5) * 0.6 : 0);
     lensPass.uniforms.uThreat.value = thr;
   }
-  if (isTouch || !composer) renderer.render(scene, camera);
-  else composer.render();
+  composer.render();
 };
 
 mobileRenderRefs = { bloomPass, flashlight };
@@ -478,9 +482,21 @@ function updateAtmosphereFX(dt) {
   sparkCooldown -= dt;
   if (sparkCooldown <= 0) {
     sparkCooldown = 1.6 + Math.random() * 2.8;
-    const flickers = level.lamps.filter((l) => l.flicker && l.isOn);
-    if (flickers.length > 0) {
-      const lamp = flickers[Math.floor(Math.random() * flickers.length)];
+    let flickerCount = 0;
+    for (let i = 0; i < level.lamps.length; i++) {
+      if (level.lamps[i].flicker && level.lamps[i].isOn) flickerCount++;
+    }
+    if (flickerCount > 0) {
+      let pick = Math.floor(Math.random() * flickerCount);
+      let lamp = null;
+      for (let i = 0; i < level.lamps.length; i++) {
+        const l = level.lamps[i];
+        if (l.flicker && l.isOn) {
+          if (pick === 0) { lamp = l; break; }
+          pick--;
+        }
+      }
+      if (!lamp) return;
       let spawned = 0;
       for (let i = 0; i < SPARK_COUNT && spawned < 5; i++) {
         if (sparkLife[i] <= 0) {
@@ -693,8 +709,21 @@ const forwardTmp = new THREE.Vector3();
 const rightTmp = new THREE.Vector3();
 const worldUp = new THREE.Vector3(0, 1, 0);
 
+function disposeLevel(oldLevel) {
+  if (!oldLevel) return;
+  scene.remove(oldLevel.levelGroup);
+  const geos = new Set();
+  oldLevel.levelGroup.traverse((obj) => {
+    if (obj.geometry && !(obj.geometry.userData && obj.geometry.userData.shared)) geos.add(obj.geometry);
+  });
+  geos.forEach((g) => g.dispose());
+  if (oldLevel.disposableMats) {
+    for (const m of oldLevel.disposableMats) m.dispose();
+  }
+}
+
 function loadStage(stage, keepElapsed = false) {
-  scene.remove(level.levelGroup);
+  disposeLevel(level);
   game.stage = stage;
   level = buildLevel(scene, stage);
 
@@ -934,6 +963,7 @@ function buildSaveSnapshot() {
     if (key) collectedIds.push(key);
   }
   const turnedValves = level.valves ? level.valves.filter((v) => v.turned).map((v) => v.id) : [];
+  const openedLockers = level.lockers ? level.lockers.filter((lk) => lk.open).map((lk) => lk.id) : [];
   const panelInstalled = level.panelTarget ? level.panelTarget.installed : 0;
   const summary = game.stage === 1
     ? `Секция II · предохранителей: ${panelInstalled}/3`
@@ -965,6 +995,7 @@ function buildSaveSnapshot() {
     },
     collectedIds,
     turnedValves,
+    openedLockers,
     panelInstalled,
     savedAt: Date.now(),
     summary,
@@ -1077,6 +1108,17 @@ function loadSave(slotId) {
         turnedCount++;
       }
       if (turnedCount >= 2) openElevatorImmediate();
+    }
+
+    if (level.lockers && Array.isArray(save.openedLockers)) {
+      const lSet = new Set(save.openedLockers);
+      for (const lk of level.lockers) {
+        if (!lSet.has(lk.id)) continue;
+        lk.open = true;
+        lk.openProgress = 1;
+        lk.doorL.rotation.y = -1.65;
+        lk.doorR.rotation.y = 1.55;
+      }
     }
 
     if (save.entity && typeof save.entity.x === 'number' && typeof save.entity.z === 'number') {
@@ -1245,6 +1287,9 @@ function closeNote() {
   requestLock();
 }
 
+const sharedThrownStoneGeo = new THREE.DodecahedronGeometry(0.068, 0);
+sharedThrownStoneGeo.userData.shared = true;
+
 function throwCarriedStone() {
   if (game.inventory.stones <= 0 || !level) return;
   game.inventory.stones -= 1;
@@ -1259,7 +1304,7 @@ function throwCarriedStone() {
     z: safeStart ? rawZ : camera.position.z,
   };
   const { wallMat } = createWallMaterials();
-  const stoneMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.068, 0), wallMat);
+  const stoneMesh = new THREE.Mesh(sharedThrownStoneGeo, wallMat);
   level.levelGroup.add(stoneMesh);
   physics.throwStone(stoneMesh, origin, forwardTmp, 7.6);
   audio.playThrow();
@@ -1436,7 +1481,8 @@ function findInteractTarget() {
 
   for (const item of level.interactables) {
     if (item.collected) continue;
-    const hp = item.type === 'debris' ? item.group.position : item.hitPos;
+    if (item.requiresOpenLocker && !item.requiresOpenLocker.open) continue;
+    const hp = item.type === 'debris' && !item.requiresOpenLocker ? item.group.position : item.hitPos;
     const dx = hp.x - camera.position.x;
     const dy = hp.y - camera.position.y;
     const dz = hp.z - camera.position.z;
@@ -1461,6 +1507,7 @@ function getInteractLabel(item) {
   if (item.type === 'battery') return 'Взять батарейку';
   if (item.type === 'debris') return item.label || 'Подобрать камень';
   if (item.type === 'note') return 'Взять и прочитать журнал';
+  if (item.type === 'locker') return item.open ? 'Закрыть шкаф' : 'Открыть шкаф';
   if (item.type === 'valve') {
     return item.turned ? 'Давление сброшено' : 'Сбросить давление';
   }
@@ -1501,10 +1548,17 @@ function performInteract() {
     return;
   }
 
+  if (item.type === 'locker') {
+    item.open = !item.open;
+    audio.playLockerDoor(item.open, item.hitPos);
+    entity.hearNoise(item.hitPos, item.open ? 1.15 : 0.92);
+    return;
+  }
+
   if (item.type === 'debris') {
     item.collected = true;
     item.group.visible = false;
-    physics.pickupDebris(item.group);
+    if (!item.requiresOpenLocker) physics.pickupDebris(item.group);
     game.inventory.stones += 1;
     audio.playPickup('stone');
     if (isTouch) syncTouchButtons();
@@ -2352,6 +2406,17 @@ function animate(now) {
         }
       }
     }
+    if (level.lockers) {
+      for (let i = 0; i < level.lockers.length; i++) {
+        const lk = level.lockers[i];
+        const target = lk.open ? 1 : 0;
+        if (Math.abs(lk.openProgress - target) > 0.002) {
+          lk.openProgress += (target - lk.openProgress) * Math.min(1, dt * 6.5);
+          lk.doorL.rotation.y = -lk.openProgress * 1.65;
+          lk.doorR.rotation.y = lk.openProgress * 1.55;
+        }
+      }
+    }
 
     // Обновление акустических датчиков изоляции
     if (level.sensors) {
@@ -2364,13 +2429,19 @@ function animate(now) {
       }
     }
 
+    let valvesTurned = 0;
+    if (level.valves) {
+      for (let i = 0; i < level.valves.length; i++) {
+        if (level.valves[i].turned) valvesTurned++;
+      }
+    }
     const entState = entity.update(
       dt,
       game.pos,
       {
         flashlightOn: game.flashlightOn,
         crouching: game.crouching,
-        fusesInstalled: game.stage === 1 ? game.fusesInstalled : level.valves.filter((v) => v.turned).length + 1,
+        fusesInstalled: game.stage === 1 ? game.fusesInstalled : valvesTurned + 1,
       },
       audio
     );

@@ -814,6 +814,64 @@ export class HorrorAudio {
     }
   }
 
+  // Металлический лязг и скрип петель при открывании/закрывании стального шкафа
+  playLockerDoor(opening = true, worldPos = null) {
+    if (!this.initialized) return;
+    const t = this.ctx.currentTime;
+    const out = worldPos ? this._connectOccludedPanner(worldPos, 1.5, 16) : this.dryBus;
+
+    // 1. Щелчок защёлки / лязг тонкого металла
+    const clank = this.ctx.createBufferSource();
+    clank.buffer = this.noiseBuf;
+    const cbp = this.ctx.createBiquadFilter();
+    cbp.type = 'bandpass';
+    cbp.frequency.setValueAtTime(opening ? 1320 : 880, t);
+    cbp.frequency.exponentialRampToValueAtTime(opening ? 480 : 320, t + 0.09);
+    cbp.Q.value = 3.2;
+    const cg = this.ctx.createGain();
+    cg.gain.setValueAtTime(opening ? 0.34 : 0.42, t);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    clank.connect(cbp);
+    cbp.connect(cg);
+    cg.connect(out);
+    clank.start(t, Math.random() * 0.6, 0.14);
+
+    // 2. Короткий скрип несмазанной петли (при открытии)
+    if (opening) {
+      const sOsc = this.ctx.createOscillator();
+      sOsc.type = 'sawtooth';
+      sOsc.frequency.setValueAtTime(510 + Math.random() * 90, t + 0.05);
+      sOsc.frequency.exponentialRampToValueAtTime(640 + Math.random() * 110, t + 0.24);
+      sOsc.frequency.exponentialRampToValueAtTime(440, t + 0.38);
+      const sbp = this.ctx.createBiquadFilter();
+      sbp.type = 'bandpass';
+      sbp.frequency.setValueAtTime(980, t + 0.05);
+      sbp.Q.value = 9.0;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.0005, t + 0.05);
+      sg.gain.linearRampToValueAtTime(0.085, t + 0.14);
+      sg.gain.exponentialRampToValueAtTime(0.0005, t + 0.40);
+      sOsc.connect(sbp);
+      sbp.connect(sg);
+      sg.connect(out);
+      sOsc.start(t + 0.05);
+      sOsc.stop(t + 0.42);
+    } else {
+      // Глухой удар створки о корпус
+      const thud = this.ctx.createOscillator();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(125, t + 0.02);
+      thud.frequency.exponentialRampToValueAtTime(46, t + 0.16);
+      const tg = this.ctx.createGain();
+      tg.gain.setValueAtTime(0.32, t + 0.02);
+      tg.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      thud.connect(tg);
+      tg.connect(out);
+      thud.start(t + 0.02);
+      thud.stop(t + 0.2);
+    }
+  }
+
   playFlashlightClick(on) {
     if (!this.initialized) return;
     const t = this.ctx.currentTime;
