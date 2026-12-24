@@ -601,6 +601,17 @@ const game = {
   bobTime: 0,
   bobBlend: 0,
   lastBobSign: 1,
+  stepSide: 1,
+  stepDip: 0,
+  stepDipVel: 0,
+  stepRoll: 0,
+  stepRollVel: 0,
+  stepPitch: 0,
+  stepPitchVel: 0,
+  stepLat: 0,
+  stepLatVel: 0,
+  strafeRoll: 0,
+  movePitch: 0,
   camRollSway: 0,
   camRollVel: 0,
   camPitchLag: 0,
@@ -659,6 +670,17 @@ function loadStage(stage, keepElapsed = false) {
   game.bobTime = 0;
   game.bobBlend = 0;
   game.lastBobSign = 1;
+  game.stepSide = 1;
+  game.stepDip = 0;
+  game.stepDipVel = 0;
+  game.stepRoll = 0;
+  game.stepRollVel = 0;
+  game.stepPitch = 0;
+  game.stepPitchVel = 0;
+  game.stepLat = 0;
+  game.stepLatVel = 0;
+  game.strafeRoll = 0;
+  game.movePitch = 0;
   game.camRollSway = 0;
   game.camRollVel = 0;
   game.camPitchLag = 0;
@@ -1924,28 +1946,57 @@ function animate(now) {
     physics.resolvePlayerAgainstBodies(game.pos, 0.26);
     resolveCollisions(game.pos, 0.26);
 
-    const targetBlend = isMoving ? 1 : 0;
+    const targetBlend = isMoving ? moveMag : 0;
     game.bobBlend += (targetBlend - game.bobBlend) * Math.min(1, dt * 7);
 
     if (isMoving) {
-      const freq = game.crouching ? 4.6 : (game.sprinting ? 8.8 : 6.4);
+      const freq = (game.crouching ? 4.4 : (game.sprinting ? 8.6 : 6.1)) * (0.62 + 0.38 * moveMag);
       game.bobTime += dt * freq;
 
       const sign = Math.sin(game.bobTime) >= 0 ? 1 : -1;
       if (sign !== game.lastBobSign) {
         game.lastBobSign = sign;
+        game.stepSide *= -1;
         const puddle = isInPuddle(game.pos.x, game.pos.z);
         audio.playFootstep(puddle, game.sprinting, game.crouching);
         if (game.sprinting || puddle) {
           entity.hearNoise(game.pos, game.sprinting ? 1.25 : 0.68);
           triggerNearbySensor(game.pos, game.sprinting ? 6.5 : 4.6, game.sprinting ? 1.95 : 1.45);
         }
+
+        // Реальный импульс удара пятки на каждый шаг (с лёгкой живой вариацией, без синусоидального «робота»)
+        const rnd = 0.86 + Math.random() * 0.28;
+        const power = (game.crouching ? 0.42 : (game.sprinting ? 1.48 : 0.92)) * moveMag * rnd;
+        game.stepDipVel -= 0.48 * power;
+        game.stepPitchVel -= 0.16 * power;
+        game.stepRollVel += game.stepSide * 0.145 * power;
+        game.stepLatVel += game.stepSide * 0.19 * power;
       }
     }
 
-    const bobAmp = game.crouching ? 0.012 : (game.sprinting ? 0.026 : 0.017);
-    const bobY = Math.sin(game.bobTime * 2.0) * bobAmp * game.bobBlend + Math.sin(time * 1.4) * 0.008;
-    const bobX = Math.cos(game.bobTime) * bobAmp * 0.55 * game.bobBlend;
+    // Демпфированные пружины шага (резкий удар пятки вниз -> мягкий возврат на коленях)
+    game.stepDipVel += (-game.stepDip * 92 - game.stepDipVel * 13.5) * dt;
+    game.stepDip += game.stepDipVel * dt;
+
+    game.stepPitchVel += (-game.stepPitch * 78 - game.stepPitchVel * 12.0) * dt;
+    game.stepPitch += game.stepPitchVel * dt;
+
+    game.stepRollVel += (-game.stepRoll * 64 - game.stepRollVel * 10.5) * dt;
+    game.stepRoll += game.stepRollVel * dt;
+
+    game.stepLatVel += (-game.stepLat * 58 - game.stepLatVel * 10.0) * dt;
+    game.stepLat += game.stepLatVel * dt;
+
+    // Лёгкий наклон корпуса при стрейфе и движении вперёд/назад
+    const strafeTarget = -moveSide * (game.sprinting ? 0.036 : 0.024);
+    game.strafeRoll += (strafeTarget - game.strafeRoll) * Math.min(1, dt * 7.5);
+    const movePitchTarget = -moveFwd * (game.sprinting ? 0.022 : 0.01);
+    game.movePitch += (movePitchTarget - game.movePitch) * Math.min(1, dt * 6.5);
+
+    // Едва заметное базовое переваливание (фон к основным физическим импульсам пятки)
+    const baseAmp = (game.crouching ? 0.008 : (game.sprinting ? 0.018 : 0.012)) * game.bobBlend;
+    const bobY = (Math.sin(game.bobTime * 2.0) * 0.72 + Math.sin(game.bobTime * 4.0) * 0.18) * baseAmp + game.stepDip;
+    const bobX = (Math.cos(game.bobTime) * 0.85) * baseAmp * 0.9 + game.stepLat;
 
     // Анимация двери/гермозатвора и вращения вентилей
     if (level.elevatorTarget.open && level.elevatorTarget.openProgress < 1) {
@@ -2035,22 +2086,24 @@ function animate(now) {
       camera.updateProjectionMatrix();
     }
 
-    // Покачивание камеры при поворотах на уровне bodycam (инерционный завал в поворот, микро-проседание на резких разворотах)
+    // Инерция поворота и несинхронное дыхание/тремор нагрудной камеры bodycam
     const yawDiff = game.targetYaw - game.yaw;
     const pitchDiff = game.targetPitch - game.pitch;
-    const yawSpeed = Math.max(-2.8, Math.min(2.8, yawDiff / Math.max(dt, 0.016) * 0.14));
-    const targetRoll = -Math.max(-0.068, Math.min(0.068, yawSpeed * 0.028));
-    const rAccel = (targetRoll - game.camRollSway) * 52 - game.camRollVel * 11.5;
+    const yawSpeed = Math.max(-3.0, Math.min(3.0, (yawDiff / Math.max(dt, 0.016)) * 0.16));
+    const targetRoll = -Math.max(-0.082, Math.min(0.082, yawSpeed * 0.032));
+    const rAccel = (targetRoll - game.camRollSway) * 48 - game.camRollVel * 10.5;
     game.camRollVel += rAccel * dt;
     game.camRollSway += game.camRollVel * dt;
 
-    const pitchLagTarget = Math.max(-0.024, Math.min(0.024, pitchDiff * 0.22));
-    game.camPitchLag += (pitchLagTarget - game.camPitchLag) * Math.min(1, dt * 10);
+    const pitchLagTarget = Math.max(-0.028, Math.min(0.028, pitchDiff * 0.25));
+    game.camPitchLag += (pitchLagTarget - game.camPitchLag) * Math.min(1, dt * 9.5);
 
-    const turnEnergy = Math.min(1, (Math.abs(yawDiff) + Math.abs(pitchDiff)) * 2.2);
-    const bodycamDriftX = Math.sin(time * 0.95) * 0.008 + Math.sin(time * 2.1) * 0.003;
-    const bodycamDriftY = Math.sin(time * 1.35 + 0.7) * 0.007 - turnEnergy * 0.012;
-    const bodycamRoll = Math.sin(time * 0.72) * 0.0045 + game.camRollSway;
+    const exert = game.sprinting ? 1.55 : (1.0 + (1 - game.stamina) * 0.9);
+    const turnEnergy = Math.min(1, (Math.abs(yawDiff) + Math.abs(pitchDiff)) * 2.4);
+    const bodycamDriftX = (Math.sin(time * 0.87) * 0.006 + Math.sin(time * 1.93) * 0.0028) * exert;
+    const bodycamDriftY = (Math.sin(time * 1.31 + 0.7) * 0.007 + Math.sin(time * 2.47) * 0.0022) * exert - turnEnergy * 0.014;
+    const bodycamRoll = (Math.sin(time * 0.69) * 0.0045 + Math.sin(time * 1.73 + 1.2) * 0.0025) * exert + game.camRollSway;
+    const stepYaw = game.stepRoll * 0.34;
 
     camera.position.set(
       game.pos.x + rightTmp.x * (bobX + tremorX + bodycamDriftX),
@@ -2058,9 +2111,9 @@ function animate(now) {
       game.pos.z + rightTmp.z * (bobX + tremorX + bodycamDriftX)
     );
     camera.rotation.set(
-      game.pitch + game.crouchDipPitch + game.camPitchLag + tremorY * 1.2 + stompPitch,
-      game.yaw + tremorX * 0.9,
-      -bobX * 0.12 + bodycamRoll + tremorRoll + stompRoll
+      game.pitch + game.crouchDipPitch + game.movePitch + game.stepPitch + game.camPitchLag + tremorY * 1.2 + stompPitch,
+      game.yaw + stepYaw + tremorX * 0.9,
+      game.stepRoll + game.strafeRoll + bodycamRoll + tremorRoll + stompRoll
     );
 
     const vigOp = 0.54 + danger * 0.36 + (1 - game.stamina) * 0.12 + game.heartPulse * 0.12 + game.threatCharge * 0.25;
