@@ -1950,7 +1950,9 @@ async function bootstrap() {
   setLoadProgress(66, 'Текстуры материалов');
   await nextFrame();
   createRustMetalMaterial([70, 68, 63]);
-  createWoodMaterial();
+  createWoodMaterial(0);
+  createWoodMaterial(1);
+  createWoodMaterial(2);
   createTableTopMaterial();
   createBarrelMaterial('olive');
   createBarrelMaterial('red');

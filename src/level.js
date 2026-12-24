@@ -403,7 +403,8 @@ export function buildLevel(scene, stage = 1) {
   const metalMat = createRustMetalMaterial([70, 68, 63]);
   const darkMetalMat = createRustMetalMaterial([40, 39, 36]);
   const pipeMat = createRustMetalMaterial([80, 60, 48]);
-  const woodMat = createWoodMaterial();
+  const woodMats = [createWoodMaterial(0), createWoodMaterial(1), createWoodMaterial(2)];
+  const woodMat = woodMats[0];
   const tableTopMat = createTableTopMaterial();
   const batteryLabelMat = createBatteryLabelMaterial();
   const fuseBodyMat = createFuseBodyMaterial();
@@ -1054,13 +1055,15 @@ export function buildLevel(scene, stage = 1) {
     });
   };
 
-  // Проработанный деревянный ящик с внешней рамой из реек, укосинами и металлическими уголками
-  const addCrate = (wx, wz, baseY, w, h, d, rotY = 0, withCollider = true) => {
+  // Проработанный деревянный ящик с внешней рамой из реек, укосинами и металлическими уголками (3 разных варианта!)
+  const addCrate = (wx, wz, baseY, w, h, d, rotY = 0, withCollider = true, variant = 0) => {
     const g = new THREE.Group();
     g.position.set(wx, baseY + h * 0.5, wz);
     g.rotation.y = rotY;
+    const mat = woodMats[variant % woodMats.length];
+    const railMat = woodMats[(variant + 1) % woodMats.length];
 
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 0.05, h - 0.05, d - 0.05), woodMat);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 0.05, h - 0.05, d - 0.05), mat);
     inner.castShadow = true;
     inner.receiveShadow = true;
     g.add(inner);
@@ -1068,17 +1071,16 @@ export function buildLevel(scene, stage = 1) {
     const railT = 0.048;
     const railW = 0.068;
 
-    // 4 вертикальных угловых бруска
+    // 4 вертикальных угловых бруска (без лишнего castShadow — тень кидает основной короб)
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(railW, h, railW), woodMat);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(railW, h, railW), railMat);
         post.position.set(sx * (w * 0.5 - railW * 0.45), 0, sz * (d * 0.5 - railW * 0.45));
-        post.castShadow = true;
         g.add(post);
 
         // Металлические уголки сверху и снизу
         for (const sy of [-1, 1]) {
-          const corner = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.082, 0.082), darkMetalMat);
+          const corner = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.082, 0.082), darkTrimMat);
           corner.position.set(sx * (w * 0.5 - 0.036), sy * (h * 0.5 - 0.036), sz * (d * 0.5 - 0.036));
           g.add(corner);
         }
@@ -1088,30 +1090,30 @@ export function buildLevel(scene, stage = 1) {
     // Верхние и нижние горизонтальные планки по периметру
     for (const sy of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const barX = new THREE.Mesh(new THREE.BoxGeometry(w, railW, railT), woodMat);
+        const barX = new THREE.Mesh(new THREE.BoxGeometry(w, railW, railT), railMat);
         barX.position.set(0, sy * (h * 0.5 - railW * 0.45), sz * (d * 0.5 - railT * 0.45));
         g.add(barX);
       }
       for (const sx of [-1, 1]) {
-        const barZ = new THREE.Mesh(new THREE.BoxGeometry(railT, railW, d), woodMat);
+        const barZ = new THREE.Mesh(new THREE.BoxGeometry(railT, railW, d), railMat);
         barZ.position.set(sx * (w * 0.5 - railT * 0.45), sy * (h * 0.5 - railW * 0.45), 0);
         g.add(barZ);
       }
     }
 
-    // Диагональные укосины на передней и задней стенках
+    // Диагональные укосины на передней и задней стенках (направление чередуется по варианту)
     const diagLen = Math.hypot(w - railW * 1.4, h - railW * 1.4);
     const diagAng = Math.atan2(h - railW * 1.4, w - railW * 1.4);
+    const flip = variant % 2 === 0 ? 1 : -1;
     for (const sz of [-1, 1]) {
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.056, 0.026), woodMat);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.056, 0.026), railMat);
       brace.position.set(0, 0, sz * (d * 0.5 - 0.022));
-      brace.rotation.z = sz > 0 ? diagAng : -diagAng;
+      brace.rotation.z = (sz > 0 ? diagAng : -diagAng) * flip;
       g.add(brace);
     }
 
     levelGroup.add(g);
     const shadow = baseY === 0 ? addContactShadow(wx, wz, w * 1.48, d * 1.48) : null;
-    // Динамическая физика ящика (точный Box-хитбокс с вращением и звуком удара/скольжения)
     physicsSpecs.push({
       kind: 'crate',
       mesh: g,
@@ -1125,18 +1127,18 @@ export function buildLevel(scene, stage = 1) {
     return g;
   };
 
-  addCrate(3 * TILE + 1.1, 1 * TILE - 1.1, 0, 0.9, 0.9, 0.9, 0.04, true);
-  addCrate(3 * TILE + 1.08, 1 * TILE - 1.12, 0.9, 0.72, 0.72, 0.72, -0.14, false);
+  addCrate(3 * TILE + 1.1, 1 * TILE - 1.1, 0, 0.9, 0.9, 0.9, 0.04, true, 0);
+  addCrate(3 * TILE + 1.08, 1 * TILE - 1.12, 0.9, 0.72, 0.72, 0.72, -0.14, false, 2);
   addBarrel(1 * TILE - 1.25, 2 * TILE + 0.9, 'olive');
   addBarrel(1 * TILE - 0.62, 2 * TILE + 1.22, 'red');
 
-  addCrate(7 * TILE + 1.2, 1 * TILE - 1.1, 0, 1.0, 0.85, 0.8, -0.06, true);
+  addCrate(7 * TILE + 1.2, 1 * TILE - 1.1, 0, 1.0, 0.85, 0.8, -0.06, true, 1);
   addBoxProp(9 * TILE - 1.25, 1 * TILE - 0.9, 0.65, 2.2, 1.4, metalMat);
   addBarrel(11 * TILE + 1.25, 2 * TILE + 0.7, 'red');
 
-  addCrate(1 * TILE - 1.2, 7 * TILE + 1.1, 0, 0.85, 0.85, 0.85, 0.08, true);
+  addCrate(1 * TILE - 1.2, 7 * TILE + 1.1, 0, 0.85, 0.85, 0.85, 0.08, true, 2);
   addBarrel(3 * TILE + 1.2, 7 * TILE - 1.1, 'olive');
-  addCrate(5 * TILE + 1.25, 9 * TILE + 1.1, 0, 0.85, 0.78, 1.18, 0.03, true);
+  addCrate(5 * TILE + 1.25, 9 * TILE + 1.1, 0, 0.85, 0.78, 1.18, 0.03, true, 1);
   addBarrel(7 * TILE + 1.15, 9 * TILE + 1.2, 'red');
 
   // Акустические датчики аварийной изоляции на стенах (БЕЗ PointLight — только emissive диод!)

@@ -1150,15 +1150,23 @@ function _createRustMetalBase() {
   };
 }
 
-export function createWoodMaterial() {
-  return cached('wood', _createWoodMaterial);
+export function createWoodMaterial(variant = 0) {
+  const v = variant % 3;
+  return cached(`wood_${v}`, () => _createWoodMaterial(v));
 }
 
-function _createWoodMaterial() {
+function _createWoodMaterial(variant = 0) {
   const size = 512;
-  const rand = mulberry32(8821);
-  const fbm = makeNoise2D(96, 8821);
-  const fbmFine = makeNoise2D(96, 3319);
+  const rand = mulberry32(8821 + variant * 1337);
+  const fbm = makeNoise2D(96, 8821 + variant * 409);
+  const fbmFine = makeNoise2D(96, 3319 + variant * 701);
+
+  const palettes = [
+    { base: [60, 50, 39], paint: null, stencil: 'Б-4 / ГРУЗ', sub: '28 кг', stencilCol: 'rgba(18, 16, 14, 0.52)' },
+    { base: [50, 43, 35], paint: null, stencil: 'ВЕРХ ↑', sub: 'Сек. II', stencilCol: 'rgba(116, 34, 28, 0.58)' },
+    { base: [56, 48, 38], paint: [45, 50, 40], stencil: 'С-14 / 07', sub: 'ИНВ.', stencilCol: 'rgba(176, 166, 138, 0.44)' },
+  ];
+  const pal = palettes[variant] || palettes[0];
 
   const albedo = document.createElement('canvas');
   const height = document.createElement('canvas');
@@ -1172,61 +1180,71 @@ function _createWoodMaterial() {
   const hImg = hctx.createImageData(size, size);
   const rImg = rctx.createImageData(size, size);
 
-  const plankCount = 4;
+  const plankCount = variant === 1 ? 5 : 4;
   const plankW = size / plankCount;
-  // Индивидуальный тон и смещение волокон для каждой доски
+  // Индивидуальный тон, грязь и смещение волокон для каждой доски
   const plankMeta = Array.from({ length: plankCount }, () => ({
-    tint: (rand() - 0.5) * 18,
+    tint: (rand() - 0.5) * 16,
     offsetX: rand() * 3.1,
     offsetY: rand() * 3.1,
-    freq: 0.24 + rand() * 0.16,
+    freq: 0.22 + rand() * 0.16,
   }));
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
+    // Глубокое потемнение к низу (сырость, грязь пола) и лёгкая копоть сверху
+    const botDamp = 0.56 + 0.44 * Math.min(1, (1 - v) / 0.34);
+    const topAO = 0.78 + 0.22 * Math.min(1, v / 0.14);
+    const edgeV = Math.min(botDamp, topAO);
+
     for (let x = 0; x < size; x++) {
       const pIdx = Math.min(plankCount - 1, Math.floor(x / plankW));
       const meta = plankMeta[pIdx];
       const lx = x - pIdx * plankW;
       const u = x / size;
 
-      // Волокна строго ВДОЛЬ доски (по Y), с плавным органическим изгибом по X
       const warp = fbm(u * 1.4 + meta.offsetX, v * 0.45 + meta.offsetY, 4, 4) * 10.5;
       const ring = Math.sin((lx + warp) * meta.freq) * 0.5 + 0.5;
       const fiber = fbmFine((u * 10) + meta.offsetX, v * 0.65 + meta.offsetY, 3, 6);
+      const grime = fbm(u * 1.8 + 0.4, v * 1.8 + 0.9, 4, 3);
       const streak = fbmFine((u * 26) + meta.offsetY, v * 1.1, 2, 8);
 
       const seamDist = Math.min(lx, plankW - lx);
-      const isSeam = seamDist < 2.5;
-      const isBevel = seamDist >= 2.5 && seamDist < 7;
+      const isSeam = seamDist < 2.8;
+      const isBevel = seamDist >= 2.8 && seamDist < 8.5;
 
       const idx = (y * size + x) * 4;
-      let r = 82 + meta.tint + ring * 18 + fiber * 16 + streak * 8;
-      let g = 64 + meta.tint * 0.8 + ring * 13 + fiber * 12 + streak * 6;
-      let b = 45 + meta.tint * 0.55 + ring * 8 + fiber * 9 + streak * 4;
-      let h = 132 + ring * 26 + fiber * 40 + streak * 18;
-      let rv = 186 + (1 - ring) * 34 + (1 - fiber) * 18;
+      const dirtMul = (0.76 + 0.30 * grime) * edgeV;
+      let r = (pal.base[0] + meta.tint + ring * 13 + fiber * 12 + streak * 5) * dirtMul;
+      let g = (pal.base[1] + meta.tint * 0.8 + ring * 10 + fiber * 9 + streak * 4) * dirtMul;
+      let b = (pal.base[2] + meta.tint * 0.6 + ring * 7 + fiber * 7 + streak * 3) * dirtMul;
+      let h = 132 + ring * 24 + fiber * 36 + streak * 14;
+      let rv = 204 + (1 - ring) * 28 + (1 - fiber) * 16 - (v > 0.78 ? 24 : 0);
 
-      // Лёгкое потемнение торцов досок сверху/снизу
-      const endDist = Math.min(v, 1 - v);
-      if (endDist < 0.08) {
-        const ek = endDist / 0.08;
-        r *= 0.72 + 0.28 * ek;
-        g *= 0.72 + 0.28 * ek;
-        b *= 0.72 + 0.28 * ek;
+      // Для варианта 2 — облезлая оливковая армейская/техническая краска поверх старых досок
+      if (pal.paint) {
+        const chipEdge = Math.min(u, 1 - u, v, 1 - v);
+        const keepPaint = grime > 0.30 && chipEdge > 0.04 && seamDist > 6;
+        if (keepPaint) {
+          r = (pal.paint[0] + meta.tint * 0.5 + fiber * 10 + grime * 14) * edgeV;
+          g = (pal.paint[1] + meta.tint * 0.5 + fiber * 11 + grime * 14) * edgeV;
+          b = (pal.paint[2] + meta.tint * 0.4 + fiber * 8 + grime * 10) * edgeV;
+          h += 18;
+          rv = 166 + (1 - grime) * 42;
+        }
       }
 
       if (isBevel) {
-        const bk = (seamDist - 2.5) / 4.5;
-        r *= 0.78 + 0.22 * bk;
-        g *= 0.78 + 0.22 * bk;
-        b *= 0.78 + 0.22 * bk;
-        h *= 0.68 + 0.32 * bk;
+        const bk = (seamDist - 2.8) / 5.7;
+        r *= 0.68 + 0.32 * bk;
+        g *= 0.68 + 0.32 * bk;
+        b *= 0.68 + 0.32 * bk;
+        h *= 0.64 + 0.36 * bk;
       }
       if (isSeam) {
-        r = 38; g = 30; b = 22;
-        h = 42;
-        rv = 235;
+        r = 18; g = 15; b = 12;
+        h = 34;
+        rv = 242;
       }
 
       aImg.data[idx] = Math.max(0, Math.min(255, r));
@@ -1245,16 +1263,16 @@ function _createWoodMaterial() {
   hctx.putImageData(hImg, 0, 0);
   rctx.putImageData(rImg, 0, 0);
 
-  // Реалистичные небольшие сучки и трещины рассыхания вдоль досок
-  for (let i = 0; i < 6; i++) {
+  // Сучки, сколы и тёмные пятна сырости/масла
+  for (let i = 0; i < 8; i++) {
     const px = 22 + rand() * (size - 44);
-    const py = 50 + rand() * (size - 100);
+    const py = 46 + rand() * (size - 92);
     const rx = 4 + rand() * 5;
-    const ry = 9 + rand() * 11;
+    const ry = 9 + rand() * 12;
     const kg = actx.createRadialGradient(px, py, 1, px, py, ry);
-    kg.addColorStop(0, 'rgba(32, 22, 14, 0.78)');
-    kg.addColorStop(0.55, 'rgba(54, 38, 24, 0.42)');
-    kg.addColorStop(1, 'rgba(54, 38, 24, 0)');
+    kg.addColorStop(0, 'rgba(20, 14, 10, 0.85)');
+    kg.addColorStop(0.55, 'rgba(42, 30, 20, 0.45)');
+    kg.addColorStop(1, 'rgba(42, 30, 20, 0)');
     actx.save();
     actx.translate(px, py);
     actx.scale(rx / ry, 1);
@@ -1265,33 +1283,61 @@ function _createWoodMaterial() {
     actx.restore();
   }
 
-  // Тёмные шляпки гвоздей по торцам досок
+  // Тёмные потёки масла/грязи и плесени
+  drawStains(actx, size, size, rand, 18, 16, 14, 10, 0.42, 1.45);
+  drawStains(rctx, size, size, rand, 10, 44, 44, 44, 0.36, 1.2);
+
+  // Потёртая трафаретная маркировка (уникальная для каждого типа ящика)
+  actx.save();
+  actx.translate(size * 0.5 + (rand() - 0.5) * 38, size * (variant === 1 ? 0.34 : 0.46) + (rand() - 0.5) * 24);
+  actx.rotate((rand() - 0.5) * 0.08);
+  actx.font = 'bold 42px monospace';
+  actx.textAlign = 'center';
+  actx.textBaseline = 'middle';
+  actx.fillStyle = pal.stencilCol;
+  actx.fillText(pal.stencil, 0, 0);
+  actx.font = 'bold 24px monospace';
+  actx.fillText(pal.sub, 0, 42);
+  // Лёгкая потёртость трафарета поверх букв
+  actx.fillStyle = 'rgba(42, 36, 30, 0.25)';
+  for (let i = 0; i < 12; i++) {
+    actx.fillRect(-110 + rand() * 220, -28 + rand() * 88, 6 + rand() * 20, 2 + rand() * 5);
+  }
+  actx.restore();
+
+  // Ржавые ореолы вокруг гвоздей по торцам досок
   for (let p = 0; p < plankCount; p++) {
     const base = p * plankW;
-    for (const ny of [18, size - 18]) {
+    for (const ny of [22, size - 22]) {
       for (const nx of [base + 22, base + plankW - 22]) {
-        actx.fillStyle = 'rgba(26, 22, 19, 0.85)';
+        const rg = actx.createRadialGradient(nx, ny, 2, nx, ny, 14);
+        rg.addColorStop(0, 'rgba(44, 24, 14, 0.62)');
+        rg.addColorStop(1, 'rgba(44, 24, 14, 0)');
+        actx.fillStyle = rg;
         actx.beginPath();
-        actx.arc(nx, ny, 3.4, 0, Math.PI * 2);
+        actx.arc(nx, ny, 14, 0, Math.PI * 2);
         actx.fill();
-        hctx.fillStyle = 'rgb(235, 235, 235)';
+
+        actx.fillStyle = 'rgba(20, 17, 15, 0.9)';
+        actx.beginPath();
+        actx.arc(nx, ny, 3.6, 0, Math.PI * 2);
+        actx.fill();
+        hctx.fillStyle = 'rgb(225, 225, 225)';
         hctx.beginPath();
-        hctx.arc(nx, ny, 3.2, 0, Math.PI * 2);
+        hctx.arc(nx, ny, 3.4, 0, Math.PI * 2);
         hctx.fill();
       }
     }
   }
 
-  // Лёгкие пятна сырости
-  drawStains(actx, size, size, rand, 10, 20, 16, 11, 0.28, 1.3);
-
   return new THREE.MeshStandardMaterial({
     map: configureTexture(albedo, true, 1, 1),
     normalMap: configureTexture(buildNormalCanvas(height, 1.9), false, 1, 1),
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(0.7, 0.7),
     roughnessMap: configureTexture(rough, false, 1, 1),
-    roughness: 0.9,
-    metalness: 0.04,
+    roughness: 0.93,
+    metalness: 0.03,
+    envMapIntensity: 0.14,
   });
 }
 
