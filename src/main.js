@@ -313,58 +313,14 @@ flashlight.shadow.radius = 3.0;
 flashlight.target = flashlightTarget;
 scene.add(flashlight);
 
-// На мобилке рендерим напрямую через hardware MSAA, на ПК — через composer (Bloom + FXAA)
+// На мобилке рендерим напрямую через hardware MSAA, на ПК — через composer (Bloom + FXAA, без эффектов линзы/камеры)
 let composer = null;
 let bloomPass = null;
 let fxaaPass = null;
-let lensPass = null;
 const updateFxaaRes = () => {
   if (!fxaaPass) return;
   const pr = getRenderPixelRatio();
   fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
-};
-
-const BodycamLensShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uThreat: { value: 0 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uThreat;
-    varying vec2 vUv;
-    float hash12(vec2 p) {
-      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-      p3 += dot(p3, p3.yzx + 33.33);
-      return fract((p3.x + p3.y) * p3.z);
-    }
-    void main() {
-      vec2 centered = vUv - 0.5;
-      float r2 = dot(centered, centered);
-      float ca = (0.0005 + uThreat * 0.0032) * r2;
-      vec2 dir = centered * ca;
-      float r = texture2D(tDiffuse, vUv + dir).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - dir).b;
-      vec3 col = vec3(r, g, b);
-      // Тонкое живое зерно матрицы камеры (усиливается при наводках от «Эха»)
-      float grainAmt = 0.014 + uThreat * 0.022;
-      float n = (hash12(vUv * 960.0 + fract(uTime * 1.73) * 197.0) - 0.5) * grainAmt;
-      col += n;
-      // Едва заметное затемнение по углам объектива
-      col *= 1.0 - r2 * (0.28 + uThreat * 0.18);
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
-    }
-  `,
 };
 
 if (!useNativeMobileAA) {
@@ -383,8 +339,6 @@ if (!useNativeMobileAA) {
   fxaaPass = new ShaderPass(FXAAShader);
   updateFxaaRes();
   composer.addPass(fxaaPass);
-  lensPass = new ShaderPass(BodycamLensShader);
-  composer.addPass(lensPass);
 }
 
 const renderFrame = () => {
@@ -393,18 +347,15 @@ const renderFrame = () => {
     renderer.render(scene, camera);
     return;
   }
-  if (lensPass) {
-    lensPass.uniforms.uTime.value = performance.now() * 0.001;
-    const thr = Math.max(game.threatCharge || 0, lastEntityDist < 6.5 ? (1 - lastEntityDist / 6.5) * 0.6 : 0);
-    lensPass.uniforms.uThreat.value = thr;
-  }
   composer.render();
 };
 
 mobileRenderRefs = { bloomPass, flashlight };
 
-const nearGlow = new THREE.PointLight(0xdfd3ba, 0.62, 5.2, 1.7);
+const nearGlow = new THREE.PointLight(0xdfd3ba, 0.62, 6.2, 1.65);
 scene.add(nearGlow);
+const bounceTargetTmp = new THREE.Vector3();
+let curExposureMult = 1.0;
 
 // Лёгкий объёмный конус луча фонарика (мягкий Fresnel и быстрое затухание, без резких полос при пересечении со стеной)
 const beamGeo = new THREE.CylinderGeometry(0.05, 1.65, 5.6, 32, 1, true);
@@ -2163,8 +2114,6 @@ function updateFlashlight(dt, time) {
   }
 
   flashlight.intensity = intensity;
-  // Мягкий отражённый свет вокруг игрока, чтобы тени вне луча не проваливались в глухую тьму
-  nearGlow.intensity = game.flashlightOn ? Math.min(0.95, intensity * 0.055 + 0.16) : 0.26;
 
   camera.getWorldDirection(forwardTmp);
   const follow = 1 - Math.exp(-15 * dt);
@@ -2178,11 +2127,47 @@ function updateFlashlight(dt, time) {
     flashPosTmp.y += Math.cos(time * 47) * empJitter * 0.6;
   }
   flashlight.position.copy(flashPosTmp);
-  if (game.flashlightOn) {
-    nearGlow.position.copy(camera.position).addScaledVector(flashDirCur, 0.65);
+
+  // Реальный отскок света (псевдо-GI): двигаем nearGlow к ближайшей стене/полу по лучу фонаря
+  let hitDist = 4.8;
+  if (game.flashlightOn && level) {
+    for (let d = 0.5; d <= 4.8; d += 0.35) {
+      const rx = flashPosTmp.x + flashDirCur.x * d;
+      const ry = flashPosTmp.y + flashDirCur.y * d;
+      const rz = flashPosTmp.z + flashDirCur.z * d;
+      const t = worldToTile(rx, rz);
+      if (ry < 0.16 || ry > 3.22 || !isWalkable(t.col, t.row)) {
+        hitDist = d;
+        break;
+      }
+    }
+    const bounceDist = Math.max(0.32, hitDist - 0.45);
+    bounceTargetTmp.copy(flashPosTmp).addScaledVector(flashDirCur, bounceDist);
+    bounceTargetTmp.y = Math.max(0.35, Math.min(2.95, bounceTargetTmp.y));
+    const closeness = Math.max(0, 1 - (hitDist - 0.6) / 4.2);
+    const targetBounce = Math.min(1.42, (intensity / 15.5) * (0.42 + closeness * 0.92));
+    nearGlow.intensity += (targetBounce - nearGlow.intensity) * Math.min(1, dt * 8);
   } else {
-    nearGlow.position.copy(camera.position);
+    bounceTargetTmp.copy(camera.position);
+    nearGlow.intensity += (0.24 - nearGlow.intensity) * Math.min(1, dt * 6);
   }
+  nearGlow.position.lerp(bounceTargetTmp, Math.min(1, dt * 10));
+
+  // Плавная адаптация зрения/экспозиции (приглушается на ярких стенах/под лампами, чуть открывает тени в темноте)
+  let lampBoost = 0;
+  if (level && level.lamps) {
+    for (let i = 0; i < level.lamps.length; i++) {
+      const l = level.lamps[i];
+      if (!l.isOn) continue;
+      const ld = Math.hypot(l.pos.x - camera.position.x, l.pos.z - camera.position.z);
+      if (ld < 3.2) lampBoost = Math.max(lampBoost, (1 - ld / 3.2) * 0.14);
+    }
+  }
+  const wallGlare = game.flashlightOn && intensity > 4 ? Math.max(0, 1 - (hitDist - 0.5) / 2.2) * 0.14 : 0;
+  const darkBoost = !game.flashlightOn ? 0.16 : (hitDist > 3.6 ? 0.08 : 0);
+  const targetMult = Math.max(0.80, Math.min(1.16, 1.0 + darkBoost - wallGlare - lampBoost));
+  curExposureMult += (targetMult - curExposureMult) * Math.min(1, dt * 1.45);
+  renderer.toneMappingExposure = 0.90 * settings.gamma * curExposureMult;
 
   flashLookTmp.copy(flashPosTmp).addScaledVector(flashDirCur, 6);
   flashlightTarget.position.copy(flashLookTmp);

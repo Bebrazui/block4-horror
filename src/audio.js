@@ -169,11 +169,11 @@ export class HorrorAudio {
     }
 
     const compressor = this.ctx.createDynamicsCompressor();
-    compressor.threshold.value = -14;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 6;
-    compressor.attack.value = 0.008;
-    compressor.release.value = 0.16;
+    compressor.threshold.value = -16;
+    compressor.knee.value = 16;
+    compressor.ratio.value = 5;
+    compressor.attack.value = 0.006;
+    compressor.release.value = 0.19;
 
     this.master = this.ctx.createGain();
     this.master.gain.value = this.volume;
@@ -1441,59 +1441,116 @@ export class HorrorAudio {
     }
   }
 
-  // Реалистичный звук приседания/вставания: шорох ткани брюк + тихий скрип подошвы + вес тела
+  // Многослойный живой звук приседания/вставания: рваный шорох ткани, перенос веса, щебень под подошвой (каждый раз разный)
   playCrouch(down) {
     if (!this.initialized) return;
     const t = this.ctx.currentTime;
+    const rnd = (a, b) => a + Math.random() * (b - a);
 
-    // 1. Тяжёлый шорох плотной ткани
-    const cloth = this.ctx.createBufferSource();
-    cloth.buffer = this.pinkBuf;
-    const cf = this.ctx.createBiquadFilter();
-    cf.type = 'bandpass';
-    cf.frequency.setValueAtTime(down ? 980 : 1240, t);
-    cf.frequency.linearRampToValueAtTime(down ? 620 : 1580, t + 0.24);
-    cf.Q.value = 1.4;
-    const cg = this.ctx.createGain();
-    cg.gain.setValueAtTime(0.001, t);
-    cg.gain.linearRampToValueAtTime(down ? 0.14 : 0.16, t + 0.055);
-    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
-    cloth.connect(cf);
-    cf.connect(cg);
-    cg.connect(this.dryBus);
-    cloth.start(t, Math.random() * 2.5, 0.3);
+    // 1. Рваные микро-рывки плотной ткани (3–4 неравномерных фрагмента вместо одной гладкой полосы)
+    const bursts = 3 + (Math.random() > 0.45 ? 1 : 0);
+    let cursor = 0;
+    for (let i = 0; i < bursts; i++) {
+      const start = t + cursor + rnd(0, 0.028);
+      const dur = rnd(0.055, 0.115);
+      const src = this.ctx.createBufferSource();
+      src.buffer = i % 2 === 0 ? this.pinkBuf : this.brownBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      const f0 = down ? rnd(480, 1080) : rnd(620, 1380);
+      bp.frequency.setValueAtTime(f0, start);
+      bp.frequency.exponentialRampToValueAtTime(Math.max(180, f0 * rnd(0.55, 1.45)), start + dur);
+      bp.Q.value = rnd(0.9, 2.2);
+      const g = this.ctx.createGain();
+      const peak = rnd(0.055, 0.125) * (down ? 0.92 : 1.08);
+      g.gain.setValueAtTime(0.0008, start);
+      g.gain.linearRampToValueAtTime(peak, start + dur * rnd(0.18, 0.42));
+      g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.dryBus);
+      src.start(start, Math.random() * 2.8, dur + 0.02);
+      cursor += rnd(0.042, 0.088);
+    }
 
-    // 2. Короткий скрип/перенос веса на подошву (розовый шум вместо песочного белого)
-    const sole = this.ctx.createBufferSource();
-    sole.buffer = this.pinkBuf;
-    const sf = this.ctx.createBiquadFilter();
-    sf.type = 'bandpass';
-    sf.frequency.value = down ? 380 + Math.random() * 110 : 510 + Math.random() * 130;
-    sf.Q.value = 2.1;
-    const sg = this.ctx.createGain();
-    sg.gain.setValueAtTime(0.001, t + 0.08);
-    sg.gain.linearRampToValueAtTime(0.075, t + 0.11);
-    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-    sole.connect(sf);
-    sf.connect(sg);
-    sg.connect(this.dryBus);
-    sole.start(t + 0.08, Math.random() * 3, 0.14);
+    // 2. Короткий сухой скрип ремня/ткани на сгибе (не каждый раз)
+    if (Math.random() > 0.42) {
+      const ct = t + rnd(0.05, 0.16);
+      const cd = rnd(0.025, 0.052);
+      const crk = this.ctx.createBufferSource();
+      crk.buffer = this.pinkBuf;
+      const cf = this.ctx.createBiquadFilter();
+      cf.type = 'bandpass';
+      cf.frequency.setValueAtTime(rnd(1650, 2650), ct);
+      cf.frequency.exponentialRampToValueAtTime(rnd(1100, 1850), ct + cd);
+      cf.Q.value = rnd(3.2, 5.8);
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.0005, ct);
+      cg.gain.linearRampToValueAtTime(rnd(0.022, 0.045), ct + cd * 0.3);
+      cg.gain.exponentialRampToValueAtTime(0.0005, ct + cd);
+      crk.connect(cf);
+      cf.connect(cg);
+      cg.connect(this.dryBus);
+      crk.start(ct, Math.random() * 2.5, cd + 0.02);
+    }
 
-    // 3. Едва слышный короткий выдох/напряжение при вставании
-    const br = this.ctx.createBufferSource();
-    br.buffer = this.pinkBuf;
-    const bf = this.ctx.createBiquadFilter();
-    bf.type = 'bandpass';
-    bf.frequency.value = down ? 390 : 510;
-    bf.Q.value = 2.1;
-    const bg = this.ctx.createGain();
-    bg.gain.setValueAtTime(0.001, t + 0.03);
-    bg.gain.linearRampToValueAtTime(down ? 0.045 : 0.058, t + 0.11);
-    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.29);
-    br.connect(bf);
-    bf.connect(bg);
-    bg.connect(this.dryBus);
-    br.start(t + 0.03, Math.random() * 2.5, 0.28);
+    // 3. Перенос веса на подошву + мелкая крошка под пяткой (1–2 сдвинутых касания)
+    const taps = Math.random() > 0.55 ? 2 : 1;
+    for (let k = 0; k < taps; k++) {
+      const st = t + (down ? rnd(0.06, 0.14) : rnd(0.03, 0.11)) + k * rnd(0.06, 0.10);
+      const sd = rnd(0.045, 0.088);
+      const sc = this.ctx.createBufferSource();
+      sc.buffer = this.brownBuf;
+      const sf = this.ctx.createBiquadFilter();
+      sf.type = 'lowpass';
+      sf.frequency.value = down ? rnd(240, 420) : rnd(290, 520);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.0008, st);
+      sg.gain.linearRampToValueAtTime(rnd(0.08, 0.15) * (k === 0 ? 1 : 0.55), st + 0.014);
+      sg.gain.exponentialRampToValueAtTime(0.0008, st + sd);
+      sc.connect(sf);
+      sf.connect(sg);
+      sg.connect(this.dryBus);
+      sc.start(st, Math.random() * 2.5, sd + 0.02);
+    }
+
+    // 4. Глухой толчок массы тела в колени (только на приседании или быстром вставании)
+    if (down || Math.random() > 0.35) {
+      const wt = t + (down ? rnd(0.11, 0.19) : rnd(0.04, 0.09));
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(down ? rnd(84, 108) : rnd(68, 92), wt);
+      osc.frequency.exponentialRampToValueAtTime(rnd(34, 46), wt + 0.09);
+      const wg = this.ctx.createGain();
+      wg.gain.setValueAtTime(0.0005, wt);
+      wg.gain.linearRampToValueAtTime(down ? rnd(0.055, 0.09) : rnd(0.035, 0.06), wt + 0.012);
+      wg.gain.exponentialRampToValueAtTime(0.0005, wt + 0.11);
+      osc.connect(wg);
+      wg.connect(this.dryBus);
+      osc.start(wt);
+      osc.stop(wt + 0.12);
+    }
+
+    // 5. Тихий выдох только иногда (~48%), чтобы не повторялось каждый раз
+    if (Math.random() > 0.52) {
+      const bt = t + rnd(0.05, 0.14);
+      const bd = rnd(0.16, 0.28);
+      const br = this.ctx.createBufferSource();
+      br.buffer = this.pinkBuf;
+      const bf = this.ctx.createBiquadFilter();
+      bf.type = 'bandpass';
+      bf.frequency.setValueAtTime(down ? rnd(340, 460) : rnd(420, 560), bt);
+      bf.frequency.exponentialRampToValueAtTime(rnd(260, 380), bt + bd);
+      bf.Q.value = rnd(1.8, 3.0);
+      const bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(0.0005, bt);
+      bg.gain.linearRampToValueAtTime(rnd(0.022, 0.042), bt + bd * 0.35);
+      bg.gain.exponentialRampToValueAtTime(0.0005, bt + bd);
+      br.connect(bf);
+      bf.connect(bg);
+      bg.connect(this.dryBus);
+      br.start(bt, Math.random() * 2.5, bd + 0.02);
+    }
   }
 
   // Мягкий глухой взмах рукой при броске камня (без высокочастотного шипения)
