@@ -476,7 +476,24 @@ export function buildLevel(scene, stage = 1) {
   const sensors = [];
   const patrolTiles = [];
 
-  const wallGeo = new THREE.BoxGeometry(TILE, WALL_H, TILE);
+  const wallGeo = new THREE.BoxGeometry(TILE, WALL_H, TILE, 1, 6, 1);
+  // Запекаем вертикальный AO прямо в вершины стен (сырость у пола, тень под потолком — 0 лишних draw calls)
+  const applyVerticalWallAO = (geo) => {
+    const pos = geo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const wy = pos.getY(i) + WALL_H * 0.5;
+      const bot = Math.min(1, wy / 0.62);
+      const top = Math.min(1, (WALL_H - wy) / 0.68);
+      const ao = (0.58 + 0.42 * bot * bot) * (0.56 + 0.44 * top * top);
+      cols[i * 3] = ao;
+      cols[i * 3 + 1] = ao * 0.99;
+      cols[i * 3 + 2] = ao * 0.97;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  };
+  applyVerticalWallAO(wallGeo);
+
   const floorGeo = new THREE.PlaneGeometry(TILE, TILE);
   const ceilGeo = new THREE.PlaneGeometry(TILE, TILE);
 
@@ -534,16 +551,27 @@ export function buildLevel(scene, stage = 1) {
 
   // Списки матриц для InstancedMesh статичных стен, пола и потолка (срезает ~230 draw calls!)
   const wallBuckets = { mat: [], alt: [], clean: [], stencil: [] };
+  const wallColorBuckets = { mat: [], alt: [], clean: [], stencil: [] };
   const floorMatrices = [];
+  const floorColors = [];
   const ceilMatrices = [];
+  const ceilColors = [];
   const aoFloorMatrices = [];
   const aoCeilMatrices = [];
   const grimeMatrices = [];
-  // Батчинг всей статичной геометрии коридора в InstancedMesh (~450 draw calls -> ~13!)
+  // Батчинг всей статичной геометрии коридора + дверных арок в InstancedMesh
   const trimBuckets = {
     beam: [], duct: [], flangeDuct: [], grille: [], pipe: [], hanger: [], flange: [],
     bbNS: [], bbEW: [], crownNS: [], crownEW: [], pilaster: [], cap: [], foot: [],
+    archJamb: [], archLintelNS: [], archLintelEW: [], archSillNS: [], archSillEW: [], bulkheadNS: [], bulkheadEW: [],
   };
+  const archJambGeo = new THREE.BoxGeometry(0.28, WALL_H, 0.34);
+  const archLintelNSGeo = new THREE.BoxGeometry(TILE, 0.56, 0.36);
+  const archLintelEWGeo = new THREE.BoxGeometry(0.36, 0.56, TILE);
+  const archSillNSGeo = new THREE.BoxGeometry(TILE - 0.1, 0.02, 0.28);
+  const archSillEWGeo = new THREE.BoxGeometry(0.28, 0.02, TILE - 0.1);
+  const bulkheadNSGeo = new THREE.BoxGeometry(TILE, 0.34, 0.48);
+  const bulkheadEWGeo = new THREE.BoxGeometry(0.48, 0.34, TILE);
   const grilleGeo = new THREE.BoxGeometry(0.62, 0.032, 0.28);
   const hangerGeo = new THREE.BoxGeometry(0.04, 0.42, 0.04);
   const capGeo = new THREE.BoxGeometry(0.3, 0.14, 0.3);
@@ -606,7 +634,7 @@ export function buildLevel(scene, stage = 1) {
   }
   const breakRubbleMatrices = [];
   const chippedMatCache = new Map();
-  const getChippedMat = (baseMat) => {
+  const getAOWallMat = (baseMat) => {
     if (!chippedMatCache.has(baseMat)) {
       const m = baseMat.clone();
       m.vertexColors = true;
@@ -614,6 +642,7 @@ export function buildLevel(scene, stage = 1) {
     }
     return chippedMatCache.get(baseMat);
   };
+  const getChippedMat = getAOWallMat;
   const tmpEuler = new THREE.Euler();
 
   // Плавный 3D value-noise для органичных неповторяющихся сколов бетона
@@ -696,9 +725,13 @@ export function buildLevel(scene, stage = 1) {
       let y = pos.getY(i);
       let z = pos.getZ(i);
       const wy = y + halfY;
-      let cr = 1;
-      let cg = 1;
-      let cb = 1;
+      // Совпадающий с wallGeo вертикальный AO, чтобы сколотые углы бесшовно стыковались с целыми стенами
+      const botAO = Math.min(1, wy / 0.62);
+      const topAO = Math.min(1, (WALL_H - wy) / 0.68);
+      const vAO = (0.58 + 0.42 * botAO * botAO) * (0.56 + 0.44 * topAO * topAO);
+      let cr = vAO;
+      let cg = vAO * 0.99;
+      let cb = vAO * 0.97;
 
       for (const sp of specs) {
         const dx = halfX - sp.kx * x;
@@ -739,17 +772,17 @@ export function buildLevel(scene, stage = 1) {
           const bg = shade * 0.99 + rustStreak * 0.05;
           const bb = shade * 0.91 - rustStreak * 0.03;
 
-          cr = Math.min(cr, 1 + (br - 1) * blend);
-          cg = Math.min(cg, 1 + (bg - 1) * blend);
-          cb = Math.min(cb, 1 + (bb - 1) * blend);
+          cr = Math.min(cr, vAO * (1 + (br - 1) * blend));
+          cg = Math.min(cg, vAO * (1 + (bg - 1) * blend));
+          cb = Math.min(cb, vAO * (1 + (bb - 1) * blend));
         } else {
           // Мягкая пыльная осыпь/скол краски на кромке
           const rim = (1 - smoothstep(0.95, 1.24, cornerRatio)) * (1 - smoothstep(0.55, 1.15, absY));
           if (rim > 0.01) {
             const rf = rim * 0.16;
-            cr = Math.min(cr, 1 - rf * 0.45);
-            cg = Math.min(cg, 1 - rf * 0.52);
-            cb = Math.min(cb, 1 - rf * 0.72);
+            cr = Math.min(cr, vAO * (1 - rf * 0.45));
+            cg = Math.min(cg, vAO * (1 - rf * 0.52));
+            cb = Math.min(cb, vAO * (1 - rf * 0.72));
           }
         }
       }
@@ -869,10 +902,14 @@ export function buildLevel(scene, stage = 1) {
           buildChippedWallMesh(wx, wz, baseMat, damagedCorners, c * 43 + r * 29 + stage * 17);
         } else {
           tmpMat.makeTranslation(wx, WALL_H * 0.5, wz);
-          if (useStencil) wallBuckets.stencil.push(tmpMat.clone());
-          else if (pickVar === 0) wallBuckets.mat.push(tmpMat.clone());
-          else if (pickVar === 1) wallBuckets.alt.push(tmpMat.clone());
-          else wallBuckets.clean.push(tmpMat.clone());
+          const vHash = ((c * 31 + r * 47 + stage * 13) % 100) / 100;
+          const tone = 0.88 + vHash * 0.17;
+          const warm = 0.96 + (((c * 17 + r * 29) % 100) / 100) * 0.08;
+          const wc = new THREE.Color(tone * warm, tone, tone * (2 - warm));
+          if (useStencil) { wallBuckets.stencil.push(tmpMat.clone()); wallColorBuckets.stencil.push(wc); }
+          else if (pickVar === 0) { wallBuckets.mat.push(tmpMat.clone()); wallColorBuckets.mat.push(wc); }
+          else if (pickVar === 1) { wallBuckets.alt.push(tmpMat.clone()); wallColorBuckets.alt.push(wc); }
+          else { wallBuckets.clean.push(tmpMat.clone()); wallColorBuckets.clean.push(wc); }
         }
 
         const box = {
@@ -886,13 +923,52 @@ export function buildLevel(scene, stage = 1) {
       } else {
         patrolTiles.push({ c, r });
 
+        // Запечённый тайловый AO по числу соседних стен (узкие тупики темнее перекрёстков — 0 цены на GPU)
+        const wallNbr =
+          (isWalkable(c - 1, r) ? 0 : 1) +
+          (isWalkable(c + 1, r) ? 0 : 1) +
+          (isWalkable(c, r - 1) ? 0 : 1) +
+          (isWalkable(c, r + 1) ? 0 : 1);
+        const fHash = ((c * 23 + r * 41 + stage * 19) % 100) / 100;
+        const fAO = (1.0 - wallNbr * 0.095) * (0.94 + fHash * 0.10);
+        const cAO = (1.0 - wallNbr * 0.11) * (0.93 + fHash * 0.10);
+
         tmpQuat.setFromEuler(new THREE.Euler(-Math.PI * 0.5, 0, 0));
         tmpPos.set(wx, 0, wz);
         floorMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
+        floorColors.push(new THREE.Color(fAO * 1.01, fAO, fAO * 0.97));
 
         tmpQuat.setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
         tmpPos.set(wx, WALL_H, wz);
         ceilMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
+        ceilColors.push(new THREE.Color(cAO, cAO, cAO * 1.02));
+
+        // Стальные дверные рамы с перемычкой и порогом в узких коридорах (ломают монотонную коробку)
+        const isNotDoorZone = !(c === 1 && r === 1) && !(c === 11 && r === 5);
+        const narrowNS = !isWalkable(c - 1, r) && !isWalkable(c + 1, r) && isWalkable(c, r - 1) && isWalkable(c, r + 1);
+        const narrowEW = !isWalkable(c, r - 1) && !isWalkable(c, r + 1) && isWalkable(c - 1, r) && isWalkable(c + 1, r);
+        let placedArch = false;
+        if (isNotDoorZone && narrowNS && (c + r + stage) % 2 === 0) {
+          pushTr(trimBuckets.archJamb, wx - (TILE * 0.5 - 0.14), WALL_H * 0.5, wz);
+          pushTr(trimBuckets.archJamb, wx + (TILE * 0.5 - 0.14), WALL_H * 0.5, wz);
+          pushTr(trimBuckets.archLintelNS, wx, WALL_H - 0.28, wz);
+          pushTr(trimBuckets.archSillNS, wx, 0.01, wz);
+          placedArch = true;
+        } else if (isNotDoorZone && narrowEW && (c + r + stage) % 2 === 0) {
+          pushTr(trimBuckets.archJamb, wx, WALL_H * 0.5, wz - (TILE * 0.5 - 0.14));
+          pushTr(trimBuckets.archJamb, wx, WALL_H * 0.5, wz + (TILE * 0.5 - 0.14));
+          pushTr(trimBuckets.archLintelEW, wx, WALL_H - 0.28, wz);
+          pushTr(trimBuckets.archSillEW, wx, 0.01, wz);
+          placedArch = true;
+        }
+        // Пониженные бетонные перемычки потолка на части проходов (перепад высоты потолка)
+        if (!placedArch && isNotDoorZone && (c * 7 + r * 11 + stage * 3) % 5 === 0) {
+          if (isWalkable(c, r - 1) && isWalkable(c, r + 1)) {
+            pushTr(trimBuckets.bulkheadNS, wx, WALL_H - 0.17, wz);
+          } else if (isWalkable(c - 1, r) && isWalkable(c + 1, r)) {
+            pushTr(trimBuckets.bulkheadEW, wx, WALL_H - 0.17, wz);
+          }
+        }
 
         // Потолочные ж/б балки-ригели (разбивают плоский потолок на индустриальные пролёты)
         if (c % 2 === 1) {
@@ -1073,21 +1149,25 @@ export function buildLevel(scene, stage = 1) {
     }
   }
 
-  // Создаём InstancedMesh для всех стен, пола и потолка (6 draw calls вместо ~240!)
-  const makeInstanced = (geo, mat, matrices, receiveShadow = true) => {
+  // Создаём InstancedMesh для всех стен, пола и потолка (+ per-instance AO / тональность без лишних draw calls)
+  const makeInstanced = (geo, mat, matrices, receiveShadow = true, colors = null) => {
     if (!matrices.length) return;
     const im = new THREE.InstancedMesh(geo, mat, matrices.length);
-    for (let i = 0; i < matrices.length; i++) im.setMatrixAt(i, matrices[i]);
+    for (let i = 0; i < matrices.length; i++) {
+      im.setMatrixAt(i, matrices[i]);
+      if (colors && colors[i]) im.setColorAt(i, colors[i]);
+    }
     im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
     im.receiveShadow = receiveShadow;
     levelGroup.add(im);
   };
-  makeInstanced(wallGeo, wallMat, wallBuckets.mat, true);
-  makeInstanced(wallGeo, wallAltMat, wallBuckets.alt, true);
-  makeInstanced(wallGeo, wallCleanMat, wallBuckets.clean, true);
-  makeInstanced(wallGeo, wallStencilMat, wallBuckets.stencil, true);
-  makeInstanced(floorGeo, floorMat, floorMatrices, true);
-  makeInstanced(ceilGeo, ceilMat, ceilMatrices, false);
+  makeInstanced(wallGeo, getAOWallMat(wallMat), wallBuckets.mat, true, wallColorBuckets.mat);
+  makeInstanced(wallGeo, getAOWallMat(wallAltMat), wallBuckets.alt, true, wallColorBuckets.alt);
+  makeInstanced(wallGeo, getAOWallMat(wallCleanMat), wallBuckets.clean, true, wallColorBuckets.clean);
+  makeInstanced(wallGeo, getAOWallMat(wallStencilMat), wallBuckets.stencil, true, wallColorBuckets.stencil);
+  makeInstanced(floorGeo, floorMat, floorMatrices, true, floorColors);
+  makeInstanced(ceilGeo, ceilMat, ceilMatrices, false, ceilColors);
   makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
   makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
   makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
@@ -1105,7 +1185,71 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(pilasterGeo, wallMat, trimBuckets.pilaster, false);
   makeInstanced(capGeo, darkTrimMat, trimBuckets.cap, false);
   makeInstanced(footGeo, darkTrimMat, trimBuckets.foot, false);
+  makeInstanced(archJambGeo, darkTrimMat, trimBuckets.archJamb, true);
+  makeInstanced(archLintelNSGeo, darkTrimMat, trimBuckets.archLintelNS, false);
+  makeInstanced(archLintelEWGeo, darkTrimMat, trimBuckets.archLintelEW, false);
+  makeInstanced(archSillNSGeo, darkMetalMat, trimBuckets.archSillNS, true);
+  makeInstanced(archSillEWGeo, darkMetalMat, trimBuckets.archSillEW, true);
+  makeInstanced(bulkheadNSGeo, ceilMat, trimBuckets.bulkheadNS, false);
+  makeInstanced(bulkheadEWGeo, ceilMat, trimBuckets.bulkheadEW, false);
   makeInstanced(rubbleGeo, brokenConcreteMat, breakRubbleMatrices, false);
+
+  // Стальные индустриальные шкафы у глухих участков стен (дают узнаваемый силуэт и быт бункера)
+  const addWallLocker = (c, r, wallDir) => {
+    const wx = c * TILE;
+    const wz = r * TILE;
+    const g = new THREE.Group();
+    const lw = 0.88;
+    const lh = 1.96;
+    const ld = 0.34;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(lw, lh, ld), metalMat);
+    body.position.y = lh * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+    // Две створки, жалюзи вентиляции, цоколь и металлические ручки
+    const base = new THREE.Mesh(new THREE.BoxGeometry(lw + 0.02, 0.1, ld + 0.02), darkTrimMat);
+    base.position.y = 0.05;
+    g.add(base);
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, lh - 0.16, 0.016), darkMetalMat);
+    seam.position.set(0, lh * 0.5 + 0.04, ld * 0.5 + 0.005);
+    g.add(seam);
+    for (const sx of [-0.22, 0.22]) {
+      const vent = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), ventGrilleMat);
+      vent.position.set(sx, lh - 0.26, ld * 0.5 + 0.006);
+      g.add(vent);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.12, 0.032), chromeMat);
+      handle.position.set(sx * 0.32, 1.04, ld * 0.5 + 0.018);
+      g.add(handle);
+    }
+    const off = TILE * 0.5 - ld * 0.5 - 0.01;
+    let ox = 0;
+    let oz = 0;
+    let rotY = 0;
+    let hw = lw * 0.5;
+    let hd = ld * 0.5;
+    if (wallDir === 'n') { oz = -off; rotY = 0; }
+    else if (wallDir === 's') { oz = off; rotY = Math.PI; }
+    else if (wallDir === 'w') { ox = -off; rotY = Math.PI * 0.5; hw = ld * 0.5; hd = lw * 0.5; }
+    else { ox = off; rotY = -Math.PI * 0.5; hw = ld * 0.5; hd = lw * 0.5; }
+    g.position.set(wx + ox, 0, wz + oz);
+    g.rotation.y = rotY;
+    levelGroup.add(g);
+    addContactShadow(wx + ox, wz + oz, hw * 2.4, hd * 2.4);
+    colliders.push({ minX: wx + ox - hw, maxX: wx + ox + hw, minZ: wz + oz - hd, maxZ: wz + oz + hd });
+  };
+
+  const lockerSpots = stage === 1
+    ? [[3, 1, 'n'], [7, 1, 'n'], [5, 9, 's'], [9, 7, 's'], [11, 3, 'e'], [1, 7, 'w']]
+    : [[3, 1, 'n'], [7, 1, 'n'], [5, 5, 's'], [11, 3, 'e'], [1, 7, 'w'], [9, 7, 's']];
+  for (const [lc, lr, dir] of lockerSpots) {
+    if (!isWalkable(lc, lr)) continue;
+    const solid = dir === 'n' ? !isWalkable(lc, lr - 1)
+      : dir === 's' ? !isWalkable(lc, lr + 1)
+        : dir === 'w' ? !isWalkable(lc - 1, lr)
+          : !isWalkable(lc + 1, lr);
+    if (solid) addWallLocker(lc, lr, dir);
+  }
 
   // Лужи на полу
   const puddleCoords = [

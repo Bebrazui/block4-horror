@@ -313,10 +313,54 @@ scene.add(flashlight);
 let composer = null;
 let bloomPass = null;
 let fxaaPass = null;
+let lensPass = null;
 const updateFxaaRes = () => {
   if (!fxaaPass) return;
   const pr = getRenderPixelRatio();
   fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+};
+
+const BodycamLensShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uThreat: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uThreat;
+    varying vec2 vUv;
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float r2 = dot(centered, centered);
+      float ca = (0.0005 + uThreat * 0.0032) * r2;
+      vec2 dir = centered * ca;
+      float r = texture2D(tDiffuse, vUv + dir).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, vUv - dir).b;
+      vec3 col = vec3(r, g, b);
+      // Тонкое живое зерно матрицы камеры (усиливается при наводках от «Эха»)
+      float grainAmt = 0.014 + uThreat * 0.022;
+      float n = (hash12(vUv * 960.0 + fract(uTime * 1.73) * 197.0) - 0.5) * grainAmt;
+      col += n;
+      // Едва заметное затемнение по углам объектива
+      col *= 1.0 - r2 * (0.28 + uThreat * 0.18);
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }
+  `,
 };
 
 if (!useNativeMobileAA) {
@@ -335,9 +379,16 @@ if (!useNativeMobileAA) {
   fxaaPass = new ShaderPass(FXAAShader);
   updateFxaaRes();
   composer.addPass(fxaaPass);
+  lensPass = new ShaderPass(BodycamLensShader);
+  composer.addPass(lensPass);
 }
 
 const renderFrame = () => {
+  if (lensPass) {
+    lensPass.uniforms.uTime.value = performance.now() * 0.001;
+    const thr = Math.max(game.threatCharge || 0, lastEntityDist < 6.5 ? (1 - lastEntityDist / 6.5) * 0.6 : 0);
+    lensPass.uniforms.uThreat.value = thr;
+  }
   if (isTouch || !composer) renderer.render(scene, camera);
   else composer.render();
 };
