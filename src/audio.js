@@ -379,7 +379,8 @@ export class HorrorAudio {
   }
 
   _setupEntityLoop() {
-    this.entityPanner = this._makePanner(0, 1.5, -20, 2.2, 32, 1.35);
+    this.entityPanner = this._makePanner(0, 1.5, -20, 3.0, 32, 1.05);
+    this.entityPanner.panningModel = 'equalpower';
 
     this.entityOccFilter = this.ctx.createBiquadFilter();
     this.entityOccFilter.type = 'lowpass';
@@ -472,16 +473,16 @@ export class HorrorAudio {
       this.entityPanner.positionZ.setTargetAtTime(state.entityPos.z, t, 0.03);
 
       const chasing = state.entityMode === 'chase';
-      this.entityBreathGain.gain.setTargetAtTime(chasing ? 0.36 : 0.14, t, 0.12);
-      this.entityBreathFilter.frequency.setTargetAtTime(chasing ? 540 : 280, t, 0.15);
+      this.entityBreathGain.gain.setTargetAtTime(chasing ? 0.52 : 0.24, t, 0.12);
+      this.entityBreathFilter.frequency.setTargetAtTime(chasing ? 680 : 380, t, 0.15);
 
       if (doOcc && this.entityOccFilter && state.playerPos) {
         const walls = countWallsBetween(state.playerPos.x, state.playerPos.z, state.entityPos.x, state.entityPos.z);
-        const occCut = [16000, 720, 360, 210][walls];
-        const airCut = 18000 / (1 + Math.max(0, state.entityDist - 4) * 0.11);
+        const occCut = [16000, 1050, 560, 340][walls];
+        const airCut = 18000 / (1 + Math.max(0, state.entityDist - 4) * 0.09);
         this.entityOccFilter.frequency.setTargetAtTime(Math.min(occCut, airCut), t, 0.075);
-        this.entityOccGain.gain.setTargetAtTime([1.0, 0.72, 0.48, 0.30][walls], t, 0.08);
-        this.entityOccRevSend.gain.setTargetAtTime(0.60 + walls * 0.14, t, 0.09);
+        this.entityOccGain.gain.setTargetAtTime([1.0, 0.78, 0.56, 0.36][walls], t, 0.08);
+        this.entityOccRevSend.gain.setTargetAtTime(0.55 + walls * 0.12, t, 0.09);
       }
 
       // Шаги строго по сигналу анимации существа (синхронно с толчком камеры!)
@@ -726,20 +727,20 @@ export class HorrorAudio {
     }
     this.lastEntityStepPitch = pitch;
 
-    // 1. Тяжёлый нечеловеческий удар ступни (коричневый шум, без синтетического triangle)
+    // 1. Тяжёлый удар ступни (читаемая среднечастотная полоса 240–480 Гц — слышно и с динамика телефона!)
     const impact = this.ctx.createBufferSource();
     impact.buffer = this.brownBuf;
     const lowF = this.ctx.createBiquadFilter();
     lowF.type = 'bandpass';
-    lowF.frequency.value = 68 * pitch;
-    lowF.Q.value = 1.3;
+    lowF.frequency.value = 110 * pitch;
+    lowF.Q.value = 1.1;
     const midF = this.ctx.createBiquadFilter();
     midF.type = 'bandpass';
-    midF.frequency.value = 185 * pitch;
-    midF.Q.value = 1.6;
+    midF.frequency.value = 310 * pitch;
+    midF.Q.value = 1.3;
     const ig = this.ctx.createGain();
     ig.gain.setValueAtTime(0.001, t);
-    ig.gain.linearRampToValueAtTime(0.88 * intensity, t + 0.008);
+    ig.gain.linearRampToValueAtTime(1.15 * intensity, t + 0.008);
     ig.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
     impact.connect(lowF);
     impact.connect(midF);
@@ -748,38 +749,38 @@ export class HorrorAudio {
     ig.connect(this.entityPanner);
     impact.start(t, Math.random() * 2.8, 0.26);
 
-    // 2. Волочение когтей по бетону
+    // 2. Влажное/металлическое волочение по бетону (pinkBuf вместо песочного white)
     const scrapeDelay = 0.045 + Math.random() * 0.06;
     const scrapeDur = 0.16 + Math.random() * 0.18;
     const scrape = this.ctx.createBufferSource();
-    scrape.buffer = this.noiseBuf;
+    scrape.buffer = this.pinkBuf;
     const f = this.ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.setValueAtTime(620 + Math.random() * 480, t + scrapeDelay);
-    f.frequency.exponentialRampToValueAtTime(280 + Math.random() * 190, t + scrapeDelay + scrapeDur);
-    f.Q.value = 3.8 + Math.random() * 2.2;
+    f.frequency.setValueAtTime(640 + Math.random() * 340, t + scrapeDelay);
+    f.frequency.exponentialRampToValueAtTime(310 + Math.random() * 140, t + scrapeDelay + scrapeDur);
+    f.Q.value = 2.6 + Math.random() * 1.4;
     const sg = this.ctx.createGain();
     sg.gain.setValueAtTime(0.001, t + scrapeDelay);
-    sg.gain.linearRampToValueAtTime(0.24 * intensity, t + scrapeDelay + 0.045);
+    sg.gain.linearRampToValueAtTime(0.42 * intensity, t + scrapeDelay + 0.045);
     sg.gain.exponentialRampToValueAtTime(0.001, t + scrapeDelay + scrapeDur);
     scrape.connect(f);
     f.connect(sg);
     sg.connect(this.entityPanner);
     scrape.start(t + scrapeDelay, Math.random() * 2.8, scrapeDur + 0.03);
 
-    // 3. Крошка/кости
-    for (let i = 0; i < 3; i++) {
-      const ct = t + 0.01 + Math.random() * 0.14;
+    // 3. Крошка/щебень под весом аномалии
+    for (let i = 0; i < 2; i++) {
+      const ct = t + 0.015 + Math.random() * 0.12;
       const cSrc = this.ctx.createBufferSource();
-      cSrc.buffer = this.noiseBuf;
+      cSrc.buffer = this.pinkBuf;
       const cf = this.ctx.createBiquadFilter();
       cf.type = 'bandpass';
-      cf.frequency.value = 1400 + Math.random() * 2400;
-      cf.Q.value = 4.5;
+      cf.frequency.value = 920 + Math.random() * 1200;
+      cf.Q.value = 2.8;
       const cg = this.ctx.createGain();
       cg.gain.setValueAtTime(0.001, ct);
-      cg.gain.linearRampToValueAtTime(0.14 * intensity, ct + 0.003);
-      cg.gain.exponentialRampToValueAtTime(0.001, ct + 0.02 + Math.random() * 0.02);
+      cg.gain.linearRampToValueAtTime(0.18 * intensity, ct + 0.004);
+      cg.gain.exponentialRampToValueAtTime(0.001, ct + 0.025 + Math.random() * 0.02);
       cSrc.connect(cf);
       cf.connect(cg);
       cg.connect(this.entityPanner);

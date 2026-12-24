@@ -334,7 +334,7 @@ function triggerNearbySensor(pos, range = 6.5, loudness = 1.9) {
       s.cooldown = 5.5;
       s.ledMat.color.setHex(0xc4322b);
       audio.playSensorBeep(s.pos);
-      entity.hearNoise(s.pos, loudness);
+      entity.hearNoise(s.pos, loudness, 'sensor');
     }
   }
 }
@@ -378,6 +378,8 @@ const game = {
   stompSign: 1,
   heartPulse: 0,
   prevEntityMode: 'patrol',
+  threatCharge: 0,
+  spawnGrace: 2.5,
   scareTimer: 0,
   scareBasePos: new THREE.Vector3(),
   scareFwd: new THREE.Vector3(),
@@ -430,6 +432,8 @@ function loadStage(stage, keepElapsed = false) {
   game.stompShake = 0;
   game.heartPulse = 0;
   game.prevEntityMode = 'patrol';
+  game.threatCharge = 0;
+  game.spawnGrace = 2.5;
   lastEntityDist = 999;
   game.activeTarget = null;
   damageVignette.style.background = '';
@@ -467,11 +471,18 @@ function resetGameState() {
 
 let lastBatteryPct = -1;
 let lastVigOp = '';
+let lastVigBg = '';
 function setVignetteOpacity(v) {
   const s = v.toFixed(2);
   if (s !== lastVigOp) {
     lastVigOp = s;
     damageVignette.style.opacity = s;
+  }
+}
+function setVignetteBackground(bg) {
+  if (bg !== lastVigBg) {
+    lastVigBg = bg;
+    damageVignette.style.background = bg;
   }
 }
 
@@ -608,6 +619,7 @@ function startGame() {
 function pauseGame() {
   if (game.phase !== 'playing') return;
   game.phase = 'paused';
+  window.__block4Playing = false;
   keys.clear();
   resetTouchState();
   audio.setPaused(true);
@@ -802,6 +814,7 @@ function triggerJumpscare() {
 
 function endGame(type) {
   game.phase = 'ended';
+  window.__block4Playing = false;
   game.endType = type;
   keys.clear();
   resetTouchState();
@@ -829,7 +842,10 @@ function endGame(type) {
     const progress = game.stage === 1
       ? `Секция II · предохранителей: ${game.fusesInstalled}/3`
       : `Верхний шлюз · вентилей: ${level.valves.filter((v) => v.turned).length}/2`;
-    endSubtitle.textContent = `${progress} · Записок: ${game.notesRead.size}/3`;
+    const cause = entity && entity.lastCause === 'sensor'
+      ? 'Датчик тревоги привлёк аномалию «Эхо»'
+      : 'Перехват аномалией «Эхо» — реагирует на свет и шум';
+    endSubtitle.textContent = `${cause} · ${progress} · Записок: ${game.notesRead.size}/3`;
   }
 }
 
@@ -1660,10 +1676,19 @@ function animate(now) {
     lastEntityDist = entState.dist;
     physics.applyAnomalyPush(entity.pos, entState.mode === 'chase' ? 1.4 : 0.75);
 
-    if (entState.dist < 1.38) {
-      triggerJumpscare();
-      renderFrame();
-      return;
+    if (game.spawnGrace > 0) game.spawnGrace = Math.max(0, game.spawnGrace - dt);
+
+    // Плавный буфер угрозы вместо мгновенной непонятной смерти:
+    // при сближении < 2.2 м растёт шкала перехвата (~0.55–1.05 с предупреждения с красной виньеткой и тряской)
+    if (game.spawnGrace <= 0 && entState.dist < 2.2) {
+      game.threatCharge = Math.min(1, game.threatCharge + dt * (entState.dist < 1.15 ? 1.85 : 0.95));
+      if (game.threatCharge >= 1) {
+        triggerJumpscare();
+        renderFrame();
+        return;
+      }
+    } else if (game.threatCharge > 0) {
+      game.threatCharge = Math.max(0, game.threatCharge - dt * 0.75);
     }
 
     // Тряска работает ТОЛЬКО когда монстр рядом (< 8.5–9 м) или в рывке
@@ -1712,7 +1737,13 @@ function animate(now) {
       -bobX * 0.08 + tremorRoll + stompRoll
     );
 
-    const vigOp = 0.54 + danger * 0.36 + (1 - game.stamina) * 0.12 + game.heartPulse * 0.12;
+    const vigOp = 0.54 + danger * 0.36 + (1 - game.stamina) * 0.12 + game.heartPulse * 0.12 + game.threatCharge * 0.25;
+    if (game.threatCharge > 0.02 || danger > 0.45) {
+      const redAmt = Math.min(0.88, game.threatCharge * 0.78 + Math.max(0, danger - 0.45) * 0.35);
+      setVignetteBackground(`radial-gradient(circle at center, transparent 36%, rgba(110, 18, 16, ${redAmt.toFixed(2)}) 100%)`);
+    } else {
+      setVignetteBackground('');
+    }
     setVignetteOpacity(Math.min(0.96, vigOp));
 
     const target = findInteractTarget();
@@ -1828,6 +1859,7 @@ async function bootstrap() {
     scene.fog.density = 0.055;
     game.hasStarted = true;
     game.phase = 'paused';
+  window.__block4Playing = false;
 
     if (shotMode === 'corridor') {
       camera.position.set(1.2 * 3.6, 1.62, 1.0 * 3.6);
