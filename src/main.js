@@ -1056,7 +1056,10 @@ function openElevatorImmediate() {
   if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(col);
   level.elevatorTarget.open = true;
   level.elevatorTarget.openProgress = 1;
-  level.elevatorTarget.mesh.position.y = level.elevatorTarget.baseY + 2.55;
+  if (level.elevatorTarget.leafL && level.elevatorTarget.leafR) {
+    level.elevatorTarget.leafL.position.z = level.elevatorTarget.baseZL - level.elevatorTarget.slideDist;
+    level.elevatorTarget.leafR.position.z = level.elevatorTarget.baseZR + level.elevatorTarget.slideDist;
+  }
 }
 
 function loadSave(slotId) {
@@ -2622,8 +2625,12 @@ function animate(now) {
 
     // Анимация двери/гермозатвора и вращения вентилей
     if (level.elevatorTarget.open && level.elevatorTarget.openProgress < 1) {
-      level.elevatorTarget.openProgress = Math.min(1, level.elevatorTarget.openProgress + dt * 0.48);
-      level.elevatorTarget.mesh.position.y = level.elevatorTarget.baseY + level.elevatorTarget.openProgress * 2.55;
+      level.elevatorTarget.openProgress = Math.min(1, level.elevatorTarget.openProgress + dt * 0.52);
+      const ease = 1 - Math.pow(1 - level.elevatorTarget.openProgress, 2.2);
+      if (level.elevatorTarget.leafL && level.elevatorTarget.leafR) {
+        level.elevatorTarget.leafL.position.z = level.elevatorTarget.baseZL - ease * level.elevatorTarget.slideDist;
+        level.elevatorTarget.leafR.position.z = level.elevatorTarget.baseZR + ease * level.elevatorTarget.slideDist;
+      }
     }
     if (level.valves) {
       for (const v of level.valves) {

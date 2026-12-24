@@ -1846,64 +1846,125 @@ export function buildLevel(scene, stage = 1) {
     addAcousticSensor(7, 9, 'south');
   }
 
-  // Дверь лифта (Глава 1) или гермозатвор выхода (Глава 2) с объёмными рамками окон, бампером, отбойником и пультом вызова
-  const elevX = 11 * TILE + TILE * 0.49;
+  // Лифт (Глава 1) или гермозатвор выхода (Глава 2): реальная ниша с кабиной, боковые карманы и раздвижные створки
+  const wallX = 11 * TILE + TILE * 0.5;
+  const elevX = wallX - 0.28; // фасад выступает на 28 см -> за створками реальная 3D-шахта/кабина, а не бетонная стена
   const elevZ = 9 * TILE;
   const elevGroup = new THREE.Group();
-  const doorGeo = new THREE.BoxGeometry(0.14, 2.65, 2.15);
-  const elevatorDoor = new THREE.Mesh(doorGeo, elevatorMat);
-  elevatorDoor.position.set(elevX, 1.325, elevZ);
+  const doorW = 0.85;
+  const doorH = 2.62;
+  const pocketW = 0.72; // ширина стальных карманов по бокам проёма (±0.85..±1.57)
+  const slideDist = 0.74; // створки разъезжаются внутрь карманов, оставляя кромку 11 см как в настоящем грузовом лифте
 
-  // Рельефные накладки на полотне (ездят вверх вместе с дверью, слиты по материалам)
-  const doorDarkParts = [
-    placeGeo(new THREE.BoxGeometry(0.036, 2.63, 0.055), -0.078, 0, 0),
-    placeGeo(new THREE.BoxGeometry(0.028, 0.24, 2.08), -0.076, -1.19, 0),
-    placeGeo(new THREE.BoxGeometry(0.034, 0.08, 2.02), -0.078, 1.24, 0),
-    placeGeo(new THREE.BoxGeometry(0.032, 0.055, 2.02), -0.076, -0.46, 0),
-    ...[-0.45, 0.45].flatMap((wz) => [
-      placeGeo(new THREE.BoxGeometry(0.036, 0.044, 0.56), -0.08, 0.67, wz),
-      placeGeo(new THREE.BoxGeometry(0.036, 0.044, 0.56), -0.08, -0.02, wz),
-      placeGeo(new THREE.BoxGeometry(0.036, 0.69, 0.044), -0.08, 0.325, wz - 0.26),
-      placeGeo(new THREE.BoxGeometry(0.036, 0.69, 0.044), -0.08, 0.325, wz + 0.26),
-    ]),
-    placeGeo(new THREE.BoxGeometry(0.055, 0.04, 0.04), -0.092, -0.24, -0.24),
-    placeGeo(new THREE.BoxGeometry(0.055, 0.04, 0.04), -0.092, -0.24, 0.24),
-  ];
-  elevatorDoor.add(new THREE.Mesh(mergeGeoList(doorDarkParts), darkTrimMat));
+  // 1. Реальный тёмный интерьер кабины/шлюза за дверями
+  if (stage === 1) {
+    const cabinBackMat = new THREE.MeshStandardMaterial({ color: 0x1e2120, roughness: 0.78, metalness: 0.58, envMapIntensity: 0.14 });
+    const cabinBack = new THREE.Mesh(makeWorldBoxGeo(0.04, doorH + 0.04, 1.76, 1.2), cabinBackMat);
+    cabinBack.position.set(wallX - 0.02, doorH * 0.5, elevZ);
+    elevGroup.add(cabinBack);
+    const ribGeos = [];
+    for (let z = -0.72; z <= 0.72; z += 0.24) {
+      ribGeos.push(placeGeo(new THREE.BoxGeometry(0.022, doorH - 0.1, 0.03), wallX - 0.05, doorH * 0.5, elevZ + z));
+    }
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.28, 0.04, 1.78), wallX - 0.14, 0.02, elevZ));
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.28, 0.04, 1.78), wallX - 0.14, doorH, elevZ));
+    elevGroup.add(new THREE.Mesh(mergeGeoList(ribGeos), darkMetalMat));
+    // Поручень и слабый плафон внутри кабины
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.48, 8), chromeMat);
+    rail.rotation.x = Math.PI * 0.5;
+    rail.position.set(wallX - 0.11, 0.98, elevZ);
+    elevGroup.add(rail);
+    const cabStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.02, 1.1),
+      new THREE.MeshBasicMaterial({ color: 0x5c685e })
+    );
+    cabStrip.position.set(wallX - 0.14, doorH - 0.03, elevZ);
+    elevGroup.add(cabStrip);
+  } else {
+    const daylight = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.72, doorH),
+      new THREE.MeshBasicMaterial({ color: 0x7a858a })
+    );
+    daylight.rotation.y = -Math.PI * 0.5;
+    daylight.position.set(wallX - 0.02, doorH * 0.5, elevZ);
+    elevGroup.add(daylight);
+  }
 
-  const barHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.60, 10), chromeMat);
-  barHandle.rotation.x = Math.PI * 0.5;
-  barHandle.position.set(-0.125, -0.24, 0);
-  elevatorDoor.add(barHandle);
-  levelGroup.add(elevatorDoor);
+  // 2. Две раздвижные створки с честной разбивкой UV (u: 0..0.5 и 0.5..1.0 на -X грани)
+  const makeLeafGeo = (isLeft) => {
+    const g = new THREE.BoxGeometry(0.06, doorH, doorW);
+    const uv = g.attributes.uv;
+    const norm = g.attributes.normal;
+    for (let i = 0; i < uv.count; i++) {
+      if (norm.getX(i) < -0.5) {
+        const u = uv.getX(i);
+        uv.setX(i, isLeft ? u * 0.5 : 0.5 + u * 0.5);
+      }
+    }
+    uv.needsUpdate = true;
+    return g;
+  };
+  const buildLeaf = (isLeft) => {
+    const baseZ = elevZ + (isLeft ? -doorW * 0.5 : doorW * 0.5);
+    const leaf = new THREE.Mesh(makeLeafGeo(isLeft), elevatorMat);
+    leaf.position.set(elevX + 0.04, doorH * 0.5, baseZ);
+    const wz = isLeft ? 0.068 : -0.068; // смещение окна относительно центра створки
+    const parts = [
+      // Резиновый уплотнительный бампер на стыке створок
+      placeGeo(new THREE.BoxGeometry(0.034, doorH - 0.02, 0.042), -0.034, 0, isLeft ? doorW * 0.5 - 0.02 : -doorW * 0.5 + 0.02),
+      // Нижний отбойник
+      placeGeo(new THREE.BoxGeometry(0.024, 0.22, doorW - 0.04), -0.033, -doorH * 0.5 + 0.11, 0),
+      // Объёмная рамка смотрового окна
+      placeGeo(new THREE.BoxGeometry(0.028, 0.04, 0.44), -0.035, 0.655, wz),
+      placeGeo(new THREE.BoxGeometry(0.028, 0.04, 0.44), -0.035, -0.015, wz),
+      placeGeo(new THREE.BoxGeometry(0.028, 0.67, 0.04), -0.035, 0.32, wz - 0.205),
+      placeGeo(new THREE.BoxGeometry(0.028, 0.67, 0.04), -0.035, 0.32, wz + 0.205),
+    ];
+    leaf.add(new THREE.Mesh(mergeGeoList(parts), darkTrimMat));
+    levelGroup.add(leaf);
+    return { mesh: leaf, baseZ };
+  };
+  const leafL = buildLeaf(true);
+  const leafR = buildLeaf(false);
 
-  // Боковые откосы, фланец, болты и стальной порог гермозатвора (слиты по материалам)
-  const jambParts = [];
+  // 3. Боковые стальные карманы, закрывающие створки при открытии, + глухой верхний короб до потолка
+  const frameParts = [];
   const elevBoltParts = [];
-  for (const sz of [-1.14, 1.14]) {
-    jambParts.push(placeGeo(makeWorldBoxGeo(0.26, 2.76, 0.16, 1.5), elevX - 0.04, 1.38, elevZ + sz));
-    jambParts.push(placeGeo(new THREE.BoxGeometry(0.04, 2.76, 0.24), elevX - 0.165, 1.38, elevZ + sz * 1.02));
-    for (const by of [0.35, 0.9, 1.45, 2.0, 2.48]) {
-      elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.028, 6), elevX - 0.185, by, elevZ + sz * 1.02, 0, 0, Math.PI * 0.5));
+  for (const sgn of [-1, 1]) {
+    const pCenterZ = elevZ + sgn * (doorW + pocketW * 0.5);
+    // Передняя бронепанель кармана (прячет открытую створку!)
+    frameParts.push(placeGeo(makeWorldBoxGeo(0.08, doorH, pocketW, 1.4), elevX - 0.04, doorH * 0.5, pCenterZ));
+    // Боковая стенка кармана до капитальной стены
+    frameParts.push(placeGeo(makeWorldBoxGeo(0.32, doorH, 0.06, 1.4), elevX + 0.14, doorH * 0.5, elevZ + sgn * (doorW + pocketW - 0.03)));
+    // Внутренний стальной откос проёма
+    frameParts.push(placeGeo(new THREE.BoxGeometry(0.06, doorH + 0.04, 0.08), elevX - 0.06, doorH * 0.5, elevZ + sgn * (doorW + 0.02)));
+    for (const by of [0.32, 0.92, 1.52, 2.12, 2.52]) {
+      elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.024, 6), elevX - 0.095, by, elevZ + sgn * (doorW + 0.02), 0, 0, Math.PI * 0.5));
+      elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.024, 6), elevX - 0.09, by, elevZ + sgn * (doorW + pocketW - 0.08), 0, 0, Math.PI * 0.5));
     }
   }
-  elevGroup.add(new THREE.Mesh(mergeGeoList(jambParts), darkTrimMat));
-  const elevSill = new THREE.Mesh(makeWorldBoxGeo(0.36, 0.038, 2.44, 1.4), darkMetalMat);
-  elevSill.position.set(elevX - 0.08, 0.019, elevZ);
+  // Верхний короб привода от верха проёма прямо до потолка (никакой щели и торчащей полосы!)
+  const headerH = WALL_H - doorH;
+  const totalW = (doorW + pocketW) * 2;
+  frameParts.push(placeGeo(makeWorldBoxGeo(0.36, headerH, totalW + 0.04, 1.8), elevX + 0.10, doorH + headerH * 0.5, elevZ));
+  elevGroup.add(new THREE.Mesh(mergeGeoList(frameParts), darkTrimMat));
+
+  const elevSill = new THREE.Mesh(makeWorldBoxGeo(0.38, 0.036, 1.92, 1.4), darkMetalMat);
+  elevSill.position.set(elevX + 0.06, 0.018, elevZ);
   elevGroup.add(elevSill);
 
-  // Детализированный настенный пульт вызова лифта (лицевая табличка, защитный стакан, кнопка, светодиод, сальник, труба)
+  // 4. Пульт вызова смонтирован прямо на левом стальном кармане
   const callPanelMat = createCallPanelMaterial();
-  const cX = elevX - 0.055;
+  const cX = elevX - 0.12;
   const cY = 1.28;
-  const cZ = elevZ - 1.42;
+  const cZ = elevZ - (doorW + 0.34);
   const callBodyParts = [
     placeGeo(makeWorldBoxGeo(0.088, 0.34, 0.19, 0.6), cX, cY, cZ),
     placeGeo(new THREE.BoxGeometry(0.024, 0.37, 0.22), cX + 0.034, cY, cZ),
     placeGeo(new THREE.CylinderGeometry(0.038, 0.042, 0.034, 14), cX - 0.052, cY - 0.015, cZ, 0, 0, Math.PI * 0.5),
     placeGeo(new THREE.CylinderGeometry(0.016, 0.019, 0.02, 12), cX - 0.05, cY + 0.072, cZ, 0, 0, Math.PI * 0.5),
-    placeGeo(new THREE.CylinderGeometry(0.012, 0.012, 1.38, 6), cX, 2.15, cZ),
-    placeGeo(new THREE.BoxGeometry(0.04, 0.028, 0.048), cX + 0.02, 2.08, cZ),
+    placeGeo(new THREE.CylinderGeometry(0.012, 0.012, 1.26, 6), cX, 2.08, cZ),
+    placeGeo(new THREE.BoxGeometry(0.04, 0.028, 0.048), cX + 0.02, 2.02, cZ),
   ];
   elevGroup.add(new THREE.Mesh(mergeGeoList(callBodyParts), darkTrimMat));
 
@@ -1923,44 +1984,38 @@ export function buildLevel(scene, stage = 1) {
   elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.04, 8), cX, cY + 0.185, cZ));
   elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.04, 8), cX, cY - 0.185, cZ));
   elevGroup.add(new THREE.Mesh(mergeGeoList(elevBoltParts), brassMat));
-  levelGroup.add(elevGroup);
 
-  // Полоса холодного рассветного света за гермозатвором на 2-м уровне
-  if (stage === 2) {
-    const daylight = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 2.65),
-      new THREE.MeshBasicMaterial({ color: 0x8e989c })
-    );
-    daylight.rotation.y = -Math.PI * 0.5;
-    daylight.position.set(elevX + 0.06, 1.325, elevZ);
-    levelGroup.add(daylight);
-  }
-
-  const elevFrameTop = new THREE.Mesh(elevFrameGeo, darkTrimMat);
-  elevFrameTop.position.set(elevX - 0.03, 2.76, elevZ);
-  levelGroup.add(elevFrameTop);
-
-  // Индикатор над дверью + светодиод на пульте вызова (общий материал: синхронно меняет цвет)
-  const indHood = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.54), darkTrimMat);
-  indHood.position.set(elevX - 0.06, 2.98, elevZ);
-  levelGroup.add(indHood);
+  // 5. Утопленный индикатор над проёмом с решёткой (вместо плоской мятной плашки)
+  const indX = elevX - 0.095;
+  const indY = doorH + 0.24;
+  const indParts = [
+    placeGeo(new THREE.BoxGeometry(0.09, 0.18, 0.52), indX, indY, elevZ),
+    placeGeo(new THREE.BoxGeometry(0.02, 0.016, 0.44), indX - 0.05, indY, elevZ),
+    placeGeo(new THREE.BoxGeometry(0.02, 0.12, 0.016), indX - 0.05, indY, elevZ - 0.11),
+    placeGeo(new THREE.BoxGeometry(0.02, 0.12, 0.016), indX - 0.05, indY, elevZ + 0.11),
+  ];
+  elevGroup.add(new THREE.Mesh(mergeGeoList(indParts), darkMetalMat));
   const elevIndicatorMat = new THREE.MeshBasicMaterial({ color: 0x8f2d2a });
-  const elevIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.44), elevIndicatorMat);
-  elevIndicator.position.set(elevX - 0.12, 2.98, elevZ);
-  levelGroup.add(elevIndicator);
+  const elevIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.11, 0.42), elevIndicatorMat);
+  elevIndicator.position.set(indX - 0.042, indY, elevZ);
+  elevGroup.add(elevIndicator);
   const callLed = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), elevIndicatorMat);
   callLed.position.set(cX - 0.056, cY + 0.072, cZ);
-  levelGroup.add(callLed);
+  elevGroup.add(callLed);
+  levelGroup.add(elevGroup);
 
   const elevatorTarget = {
     type: 'elevator',
     label: stage === 1 ? 'Лифт закрыт' : 'Шлюз заблокирован',
-    mesh: elevatorDoor,
+    leafL: leafL.mesh,
+    leafR: leafR.mesh,
+    baseZL: leafL.baseZ,
+    baseZR: leafR.baseZ,
+    slideDist,
     open: false,
     openProgress: 0,
-    baseY: 1.325,
     hitPos: new THREE.Vector3(elevX - 0.2, 1.4, elevZ),
-    radius: 1.45,
+    radius: 1.5,
   };
   interactables.push(elevatorTarget);
 
