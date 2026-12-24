@@ -1287,22 +1287,49 @@ function _createWoodMaterial(variant = 0) {
   drawStains(actx, size, size, rand, 18, 16, 14, 10, 0.42, 1.45);
   drawStains(rctx, size, size, rand, 10, 44, 44, 44, 0.36, 1.2);
 
-  // Потёртая трафаретная маркировка (уникальная для каждого типа ящика)
-  actx.save();
-  actx.translate(size * 0.5 + (rand() - 0.5) * 38, size * (variant === 1 ? 0.34 : 0.46) + (rand() - 0.5) * 24);
-  actx.rotate((rand() - 0.5) * 0.08);
-  actx.font = 'bold 42px monospace';
-  actx.textAlign = 'center';
-  actx.textBaseline = 'middle';
-  actx.fillStyle = pal.stencilCol;
-  actx.fillText(pal.stencil, 0, 0);
-  actx.font = 'bold 24px monospace';
-  actx.fillText(pal.sub, 0, 42);
-  // Лёгкая потёртость трафарета поверх букв
-  actx.fillStyle = 'rgba(42, 36, 30, 0.25)';
-  for (let i = 0; i < 12; i++) {
-    actx.fillRect(-110 + rand() * 220, -28 + rand() * 88, 6 + rand() * 20, 2 + rand() * 5);
+  // Потёртая трафаретная маркировка — тот же шрифт, перемычки и износ, что на стенах (Б-4 / сек. II)
+  const stCanvas = document.createElement('canvas');
+  stCanvas.width = stCanvas.height = size;
+  const sctx = stCanvas.getContext('2d');
+  sctx.save();
+  sctx.translate(size * 0.5 + (rand() - 0.5) * 32, size * (variant === 1 ? 0.34 : 0.46) + (rand() - 0.5) * 18);
+  sctx.rotate((rand() - 0.5) * 0.05);
+
+  sctx.font = 'bold 52px "Courier New", Consolas, monospace';
+  sctx.textAlign = 'center';
+  sctx.textBaseline = 'middle';
+  sctx.fillStyle = pal.stencilCol;
+  sctx.fillText(pal.stencil, 0, -14);
+
+  // Тонкая черта между заголовком и подписью, как на стене
+  sctx.fillStyle = variant === 1 ? 'rgba(118, 42, 34, 0.55)' : 'rgba(92, 82, 58, 0.48)';
+  sctx.fillRect(-105, 16, 210, 4);
+
+  sctx.font = 'bold 26px "Courier New", Consolas, monospace';
+  sctx.fillStyle = pal.stencilCol;
+  sctx.fillText(pal.sub, 0, 42);
+
+  // Характерные перемычки трафарета и точечное облупление краски
+  sctx.globalCompositeOperation = 'destination-out';
+  sctx.fillStyle = 'rgba(0,0,0,1)';
+  for (const bx of [-78, -28, 22, 72]) {
+    sctx.fillRect(bx, -52, 4.5, 118);
   }
+  sctx.fillRect(-135, -18, 270, 3);
+  for (let i = 0; i < 340; i++) {
+    const px = (rand() - 0.5) * 290;
+    const py = (rand() - 0.5) * 130;
+    const r = 1 + rand() * 3.8;
+    sctx.globalAlpha = 0.25 + rand() * 0.65;
+    sctx.beginPath();
+    sctx.arc(px, py, r, 0, Math.PI * 2);
+    sctx.fill();
+  }
+  sctx.restore();
+
+  actx.save();
+  actx.globalAlpha = 0.85;
+  actx.drawImage(stCanvas, 0, 0);
   actx.restore();
 
   // Ржавые ореолы вокруг гвоздей по торцам досок
@@ -2096,6 +2123,106 @@ export function createCreepyFaceMaterial() {
       roughness: 0.96,
       metalness: 0.01,
       envMapIntensity: 0.03,
+    });
+  });
+}
+
+// Декали лицевой панели акустического датчика (трафарет, маркировка, заклёпки, потёртость)
+export function createSensorFaceMaterial() {
+  return cached('sensorFace', () => {
+    const w = 256;
+    const h = 184;
+    const rand = mulberry32(4417);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#252421';
+    ctx.fillRect(0, 0, w, h);
+
+    // Лёгкая неоднородность крашеного алюминия
+    for (let i = 0; i < 180; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(60, 58, 52, 0.14)' : 'rgba(14, 13, 12, 0.18)';
+      ctx.fillRect(x, y, 4 + rand() * 14, 2 + rand() * 8);
+    }
+
+    // Утопленная рамка панели
+    ctx.strokeStyle = 'rgba(12, 11, 10, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.strokeStyle = 'rgba(84, 80, 72, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+
+    // Узкая полоса-предупреждение сверху справа
+    ctx.fillStyle = '#735a2f';
+    ctx.fillRect(146, 26, 82, 8);
+    ctx.fillStyle = '#1b1a18';
+    for (let x = 146; x < 228; x += 14) {
+      ctx.beginPath();
+      ctx.moveTo(x, 26); ctx.lineTo(x + 7, 26); ctx.lineTo(x + 3, 34); ctx.lineTo(x - 4, 34);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Трафаретная маркировка датчика (тот же шрифт, что на стенах)
+    ctx.fillStyle = 'rgba(162, 152, 126, 0.72)';
+    ctx.font = 'bold 20px "Courier New", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('АС-4', 150, 128);
+    ctx.font = 'bold 12px "Courier New", Consolas, monospace';
+    ctx.fillStyle = 'rgba(130, 124, 110, 0.62)';
+    ctx.fillText('АКУСТ.', 150, 146);
+
+    // Тонкие вент-прорези снизу
+    ctx.fillStyle = '#0e0d0c';
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(148 + i * 20, 158, 12, 4);
+    }
+
+    // Микро-заклёпки по краям панели
+    for (const [rx, ry] of [[20, 20], [w - 20, 20], [20, h - 20], [w - 20, h - 20]]) {
+      ctx.fillStyle = '#121110';
+      ctx.beginPath(); ctx.arc(rx, ry, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#48453e';
+      ctx.beginPath(); ctx.arc(rx - 0.5, ry - 0.5, 2.8, 0, Math.PI * 2); ctx.fill();
+    }
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.78,
+      metalness: 0.36,
+      envMapIntensity: 0.18,
+    });
+  });
+}
+
+// Перфорированная металлическая сетка микрофона датчика
+export function createMicGrilleMaterial() {
+  return cached('micGrille', () => {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#2d2b27';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#0a0908';
+    for (let y = 6; y < size; y += 8) {
+      const off = ((y / 8) % 2) * 4;
+      for (let x = 6 + off; x < size; x += 8) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.72,
+      metalness: 0.48,
+      envMapIntensity: 0.22,
     });
   });
 }

@@ -1002,7 +1002,7 @@ function performInteract() {
     item.group.visible = false;
     physics.pickupDebris(item.group);
     game.inventory.stones += 1;
-    audio.playPickup('fuse');
+    audio.playPickup('stone');
     if (isTouch) syncTouchButtons();
     return;
   }

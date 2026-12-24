@@ -642,58 +642,84 @@ export class HorrorAudio {
       gSrc.start(gTime, Math.random() * 3.5, gDur + 0.01);
     }
 
-    // 4. Реалистичный шаг по мелкой луже (без мультяшных синус-бульков!)
+    // 4. Детализированный шаг по мелкой луже (4 физических слоя: удар, микро-пузырьки, брызги плёнки, отрыв подошвы)
     if (inPuddle) {
-      // Первый плотный влажный плеск при сжатии воды под подошвой
-      const splash1 = this.ctx.createBufferSource();
-      splash1.buffer = this.pinkBuf;
-      const f1 = this.ctx.createBiquadFilter();
-      f1.type = 'bandpass';
-      f1.frequency.setValueAtTime(680 + Math.random() * 180, t + 0.008);
-      f1.frequency.exponentialRampToValueAtTime(1950 + Math.random() * 480, t + 0.045);
-      f1.frequency.exponentialRampToValueAtTime(880 + Math.random() * 240, t + 0.19);
-      f1.Q.value = 1.15;
-      const g1 = this.ctx.createGain();
-      g1.gain.setValueAtTime(0.001, t + 0.008);
-      g1.gain.linearRampToValueAtTime(vol * 0.72, t + 0.028);
-      g1.gain.exponentialRampToValueAtTime(0.001, t + 0.21 + Math.random() * 0.04);
-      splash1.connect(f1);
-      f1.connect(g1);
-      g1.connect(stepOut);
-      splash1.start(t + 0.008, Math.random() * 3.0, 0.26);
+      // 4а. Плотный глухой шлепок подошвы о тонкий слой воды на бетоне
+      const slapLow = this.ctx.createBufferSource();
+      slapLow.buffer = this.brownBuf;
+      const fl = this.ctx.createBiquadFilter();
+      fl.type = 'lowpass';
+      fl.frequency.value = (sprinting ? 480 : 340) * pitch;
+      const gl = this.ctx.createGain();
+      gl.gain.setValueAtTime(0.001, t + 0.004);
+      gl.gain.linearRampToValueAtTime(vol * 0.92, t + 0.011);
+      gl.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      slapLow.connect(fl);
+      fl.connect(gl);
+      gl.connect(stepOut);
+      slapLow.start(t + 0.004, Math.random() * 2.5, 0.11);
 
-      // Вторичное расхождение воды в стороны и отрыв мокрой подошвы
-      const d2 = 0.042 + Math.random() * 0.025;
-      const splash2 = this.ctx.createBufferSource();
-      splash2.buffer = this.pinkBuf;
-      const f2 = this.ctx.createBiquadFilter();
-      f2.type = 'bandpass';
-      f2.frequency.setValueAtTime(1650 + Math.random() * 520, t + d2);
-      f2.frequency.exponentialRampToValueAtTime(760 + Math.random() * 220, t + d2 + 0.16);
-      f2.Q.value = 1.5;
-      const g2 = this.ctx.createGain();
-      g2.gain.setValueAtTime(0.001, t + d2);
-      g2.gain.linearRampToValueAtTime(vol * 0.36, t + d2 + 0.022);
-      g2.gain.exponentialRampToValueAtTime(0.001, t + d2 + 0.18 + Math.random() * 0.05);
-      splash2.connect(f2);
-      f2.connect(g2);
-      g2.connect(stepOut);
-      splash2.start(t + d2, Math.random() * 3.2, 0.24);
+      // 4б. Двойное расхождение водяной плёнки в стороны (асимметричные фильтры)
+      const spraySpecs = [
+        { d: 0.008, f0: 900, f1: 1850, dur: 0.15, q: 1.0, a: 0.46 },
+        { d: 0.038 + Math.random() * 0.02, f0: 2100, f1: 980, dur: 0.19, q: 1.45, a: 0.30 },
+      ];
+      for (const sp of spraySpecs) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.pinkBuf;
+        const sf = this.ctx.createBiquadFilter();
+        sf.type = 'bandpass';
+        sf.frequency.setValueAtTime(sp.f0 * (0.88 + Math.random() * 0.24), t + sp.d);
+        sf.frequency.exponentialRampToValueAtTime(sp.f1 * (0.88 + Math.random() * 0.24), t + sp.d + sp.dur);
+        sf.Q.value = sp.q;
+        const sg = this.ctx.createGain();
+        sg.gain.setValueAtTime(0.001, t + sp.d);
+        sg.gain.linearRampToValueAtTime(vol * sp.a, t + sp.d + 0.018);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + sp.d + sp.dur);
+        src.connect(sf);
+        sf.connect(sg);
+        sg.connect(stepOut);
+        src.start(t + sp.d, Math.random() * 3.0, sp.dur + 0.04);
+      }
 
-      // Негромкий влажный шлепок воды на выходе (не синус!)
-      const slap = this.ctx.createBufferSource();
-      slap.buffer = this.noiseBuf;
-      const f3 = this.ctx.createBiquadFilter();
-      f3.type = 'highpass';
-      f3.frequency.value = 2400 + Math.random() * 900;
-      const g3 = this.ctx.createGain();
-      g3.gain.setValueAtTime(0.001, t + 0.015);
-      g3.gain.linearRampToValueAtTime(vol * 0.16, t + 0.022);
-      g3.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
-      slap.connect(f3);
-      f3.connect(g3);
-      g3.connect(stepOut);
-      slap.start(t + 0.015, Math.random() * 3.0, 0.11);
+      // 4в. Кластер мелких капель и пузырьков (6–8 коротких неровных микро-щелчков)
+      const dropCount = sprinting ? 8 : 6;
+      for (let i = 0; i < dropCount; i++) {
+        const dt = t + 0.022 + Math.random() * 0.165;
+        const dd = 0.009 + Math.random() * 0.014;
+        const df = 520 + Math.random() * 1650;
+        const drop = this.ctx.createOscillator();
+        drop.type = 'sine';
+        drop.frequency.setValueAtTime(df, dt);
+        drop.frequency.exponentialRampToValueAtTime(df * (1.28 + Math.random() * 0.36), dt + dd);
+        const dg = this.ctx.createGain();
+        const da = vol * (0.045 + Math.random() * 0.085);
+        dg.gain.setValueAtTime(0.001, dt);
+        dg.gain.linearRampToValueAtTime(da, dt + 0.002);
+        dg.gain.exponentialRampToValueAtTime(0.001, dt + dd);
+        drop.connect(dg);
+        dg.connect(stepOut);
+        drop.start(dt);
+        drop.stop(dt + dd + 0.005);
+      }
+
+      // 4г. Тихий влажный отрыв мокрой резины подошвы на выходе шага
+      const peelT = t + (sprinting ? 0.075 : 0.115) + Math.random() * 0.03;
+      const peel = this.ctx.createBufferSource();
+      peel.buffer = this.pinkBuf;
+      const pf = this.ctx.createBiquadFilter();
+      pf.type = 'bandpass';
+      pf.frequency.setValueAtTime(480 + Math.random() * 120, peelT);
+      pf.frequency.exponentialRampToValueAtTime(1180 + Math.random() * 240, peelT + 0.085);
+      pf.Q.value = 1.9;
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.001, peelT);
+      pg.gain.linearRampToValueAtTime(vol * 0.24, peelT + 0.016);
+      pg.gain.exponentialRampToValueAtTime(0.001, peelT + 0.095);
+      peel.connect(pf);
+      pf.connect(pg);
+      pg.connect(stepOut);
+      peel.start(peelT, Math.random() * 3.0, 0.12);
     }
 
     // 5. Едва слышный шорох ткани/куртки на случайной фазе
@@ -810,36 +836,65 @@ export class HorrorAudio {
     });
   }
 
+  // Тактильный фоли-звук подбора предмета (без игрового синус-писка!)
   playPickup(type = 'fuse') {
     if (!this.initialized) return;
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = type === 'fuse' ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(type === 'fuse' ? 680 : 420, t);
-    osc.frequency.exponentialRampToValueAtTime(type === 'fuse' ? 320 : 190, t + 0.13);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.28, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-    osc.connect(g);
-    g.connect(this.dryBus);
-    g.connect(this.reverbSend);
-    osc.start(t);
-    osc.stop(t + 0.18);
 
-    // Металлический контакт
-    const click = this.ctx.createBufferSource();
-    click.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.value = type === 'fuse' ? 2100 : 1300;
-    f.Q.value = 6;
-    const cg = this.ctx.createGain();
-    cg.gain.setValueAtTime(0.24, t + 0.03);
-    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-    click.connect(f);
-    f.connect(cg);
-    cg.connect(this.dryBus);
-    click.start(t + 0.03, Math.random(), 0.06);
+    // 1. Мягкий шорох ладони/кармана
+    const grab = this.ctx.createBufferSource();
+    grab.buffer = this.pinkBuf;
+    const gf = this.ctx.createBiquadFilter();
+    gf.type = 'bandpass';
+    gf.frequency.setValueAtTime(type === 'stone' ? 760 : 980, t);
+    gf.frequency.exponentialRampToValueAtTime(type === 'stone' ? 420 : 560, t + 0.11);
+    gf.Q.value = 1.4;
+    const gg = this.ctx.createGain();
+    gg.gain.setValueAtTime(0.001, t);
+    gg.gain.linearRampToValueAtTime(0.24, t + 0.016);
+    gg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    grab.connect(gf);
+    gf.connect(gg);
+    gg.connect(this.dryBus);
+    grab.start(t, Math.random() * 2.5, 0.15);
+
+    // 2. Глухой вес предмета в руке
+    const thump = this.ctx.createBufferSource();
+    thump.buffer = this.brownBuf;
+    const tf = this.ctx.createBiquadFilter();
+    tf.type = 'lowpass';
+    tf.frequency.value = type === 'battery' ? 190 : (type === 'stone' ? 280 : 230);
+    const tg = this.ctx.createGain();
+    tg.gain.setValueAtTime(0.001, t + 0.018);
+    tg.gain.linearRampToValueAtTime(type === 'battery' ? 0.42 : 0.34, t + 0.024);
+    tg.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
+    thump.connect(tf);
+    tf.connect(tg);
+    tg.connect(this.dryBus);
+    thump.start(t + 0.018, Math.random() * 2.0, 0.12);
+
+    // 3. Характерная фактура материала (керамика/латунь, сталь, камень)
+    const ticks = type === 'fuse'
+      ? [{ d: 0.028, f: 2150, dur: 0.024, a: 0.14 }, { d: 0.062, f: 3180, dur: 0.018, a: 0.10 }]
+      : type === 'stone'
+        ? [{ d: 0.022, f: 420, dur: 0.026, a: 0.18 }, { d: 0.024, f: 960, dur: 0.016, a: 0.12 }]
+        : [{ d: 0.032, f: 1480, dur: 0.02, a: 0.13 }];
+
+    for (const tk of ticks) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(tk.f + (Math.random() - 0.5) * 140, t + tk.d);
+      osc.frequency.exponentialRampToValueAtTime(tk.f * 0.9, t + tk.d + tk.dur);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.001, t + tk.d);
+      og.gain.linearRampToValueAtTime(tk.a, t + tk.d + 0.002);
+      og.gain.exponentialRampToValueAtTime(0.001, t + tk.d + tk.dur);
+      osc.connect(og);
+      og.connect(this.dryBus);
+      og.connect(this.reverbSend);
+      osc.start(t + tk.d);
+      osc.stop(t + tk.d + tk.dur + 0.008);
+    }
   }
 
   playInstallFuse(count) {

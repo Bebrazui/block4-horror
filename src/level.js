@@ -18,6 +18,8 @@ import {
   createContactShadowTexture,
   createEdgeAOTexture,
   createFloorGrimeTexture,
+  createSensorFaceMaterial,
+  createMicGrilleMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -413,6 +415,8 @@ export function buildLevel(scene, stage = 1) {
   const lampHousingMat = createLampHousingMaterial();
   const elevatorMat = createHazardDoorMaterial();
   const puddleMat = createPuddleMaterial();
+  const sensorFaceMat = createSensorFaceMaterial();
+  const micGrilleMat = createMicGrilleMaterial();
   const lightConeTex = createLightConeTexture();
   const lightHaloTex = createLightHaloTexture();
   const contactShadowTex = createContactShadowTexture();
@@ -1141,27 +1145,107 @@ export function buildLevel(scene, stage = 1) {
   addCrate(5 * TILE + 1.25, 9 * TILE + 1.1, 0, 0.85, 0.78, 1.18, 0.03, true, 1);
   addBarrel(7 * TILE + 1.15, 9 * TILE + 1.2, 'red');
 
-  // Акустические датчики аварийной изоляции на стенах (БЕЗ PointLight — только emissive диод!)
+  // Детализированный промышленный акустический датчик изоляции (монтажная плита, козырёк, рёбра, сетка микрофона, защитная скоба, LED в стакане, гофра)
   const addAcousticSensor = (c, r, side = 'north') => {
     const wx = c * TILE;
     const wz = r * TILE;
     const g = new THREE.Group();
-    if (side === 'north') { g.position.set(wx, 2.05, wz - TILE * 0.5 + 0.04); }
-    else if (side === 'south') { g.position.set(wx, 2.05, wz + TILE * 0.5 - 0.04); g.rotation.y = Math.PI; }
-    else if (side === 'west') { g.position.set(wx - TILE * 0.5 + 0.04, 2.05, wz); g.rotation.y = Math.PI * 0.5; }
-    else { g.position.set(wx + TILE * 0.5 - 0.04, 2.05, wz); g.rotation.y = -Math.PI * 0.5; }
+    if (side === 'north') { g.position.set(wx, 2.05, wz - TILE * 0.5 + 0.008); }
+    else if (side === 'south') { g.position.set(wx, 2.05, wz + TILE * 0.5 - 0.008); g.rotation.y = Math.PI; }
+    else if (side === 'west') { g.position.set(wx - TILE * 0.5 + 0.008, 2.05, wz); g.rotation.y = Math.PI * 0.5; }
+    else { g.position.set(wx + TILE * 0.5 - 0.008, 2.05, wz); g.rotation.y = -Math.PI * 0.5; }
 
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.08), darkMetalMat);
-    g.add(box);
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.04, 12), rubberMat);
-    lens.rotation.x = Math.PI * 0.5;
-    lens.position.set(-0.045, 0, 0.045);
-    g.add(lens);
+    // 1. Монтажная плита и 4 угловых анкерных болта
+    const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.22, 0.016), darkTrimMat);
+    backplate.position.z = 0.008;
+    g.add(backplate);
+    const boltGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.012, 6);
+    for (const sx of [-0.125, 0.125]) {
+      for (const sy of [-0.088, 0.088]) {
+        const bolt = new THREE.Mesh(boltGeo, chromeMat);
+        bolt.rotation.x = Math.PI * 0.5;
+        bolt.position.set(sx, sy, 0.02);
+        g.add(bolt);
+      }
+    }
+
+    // 2. Литой корпус + лицевая панель с трафаретом АС-4 и вент-прорезями
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.256, 0.184, 0.068), darkTrimMat);
+    chassis.position.z = 0.05;
+    g.add(chassis);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.252, 0.180), sensorFaceMat);
+    face.position.z = 0.085;
+    g.add(face);
+
+    // 3. Боковые рёбра жёсткости/охлаждения и верхний защитный козырёк от капель
+    for (const sx of [-0.132, 0.132]) {
+      for (const fy of [-0.048, 0, 0.048]) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.056), darkTrimMat);
+        fin.position.set(sx, fy, 0.05);
+        g.add(fin);
+      }
+    }
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.272, 0.012, 0.098), darkTrimMat);
+    visor.position.set(0, 0.094, 0.062);
+    g.add(visor);
+
+    // 4. Акустический капсюль: внешний воротник, резиновое кольцо, перфорированная сетка, латунное кольцо и скоба
+    const micX = -0.052;
+    const micY = -0.004;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.028, 20), darkTrimMat);
+    collar.rotation.x = Math.PI * 0.5;
+    collar.position.set(micX, micY, 0.094);
+    g.add(collar);
+
+    const gasket = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.0055, 8, 22), rubberMat);
+    gasket.position.set(micX, micY, 0.106);
+    g.add(gasket);
+
+    const grille = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.008, 20), micGrilleMat);
+    grille.rotation.x = Math.PI * 0.5;
+    grille.position.set(micX, micY, 0.106);
+    g.add(grille);
+
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.003, 6, 20), brassMat);
+    innerRing.position.set(micX, micY, 0.111);
+    g.add(innerRing);
+
+    // Крестовая защитная дужка поверх сетки микрофона
+    const guardH = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.005, 0.005), darkTrimMat);
+    guardH.position.set(micX, micY, 0.116);
+    g.add(guardH);
+    const guardV = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.088, 0.005), darkTrimMat);
+    guardV.position.set(micX, micY, 0.116);
+    g.add(guardV);
+
+    // 5. Утопленный индикатор статуса в металлическом ободке с мини-козырьком
+    const ledX = 0.068;
+    const ledY = 0.024;
+    const ledBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.022, 0.018, 14), darkTrimMat);
+    ledBezel.rotation.x = Math.PI * 0.5;
+    ledBezel.position.set(ledX, ledY, 0.09);
+    g.add(ledBezel);
 
     const ledMat = new THREE.MeshBasicMaterial({ color: 0x4f7848 });
-    const led = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 0.02), ledMat);
-    led.position.set(0.06, 0.02, 0.042);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 8), ledMat);
+    led.scale.set(1, 1, 0.65);
+    led.position.set(ledX, ledY, 0.096);
     g.add(led);
+
+    const ledHood = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.006, 0.022), darkTrimMat);
+    ledHood.position.set(ledX, ledY + 0.019, 0.098);
+    g.add(ledHood);
+
+    // 6. Верхний латунный сальник и вертикальная трубка питания к потолку/кабель-каналу
+    const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.032, 8), brassMat);
+    gland.position.set(0.06, 0.112, 0.048);
+    g.add(gland);
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.52, 8), cableMat);
+    conduit.position.set(0.06, 0.38, 0.048);
+    g.add(conduit);
+    const clip = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.022, 0.036), darkTrimMat);
+    clip.position.set(0.06, 0.48, 0.038);
+    g.add(clip);
 
     levelGroup.add(g);
     sensors.push({
