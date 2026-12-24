@@ -1890,6 +1890,46 @@ function _createHazardDoorMaterial() {
   });
 }
 
+// Внутренний пульт управления внутри кабины лифта (кнопка 2 этажа, 1, СТОП)
+export function createCabinPanelMaterial() {
+  return cached('cabinPanel', () => {
+    const w = 160;
+    const h = 320;
+    const rand = mulberry32(6481);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#262927';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#141514';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.strokeStyle = 'rgba(130, 128, 118, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = 'rgba(196, 188, 168, 0.72)';
+    ctx.font = 'bold 16px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('КАБИНА', w * 0.5, 42);
+    ctx.font = 'bold 20px "Courier New", monospace';
+    ctx.fillStyle = 'rgba(208, 198, 174, 0.85)';
+    ctx.fillText('2', 42, 114);
+    ctx.fillStyle = 'rgba(165, 158, 140, 0.65)';
+    ctx.fillText('1', 42, 186);
+    ctx.font = 'bold 12px "Courier New", monospace';
+    ctx.fillStyle = 'rgba(178, 92, 82, 0.78)';
+    ctx.fillText('СТОП', w * 0.5, 276);
+    drawStains(ctx, w, h, rand, 10, 20, 16, 14, 0.34, 1.4);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.68,
+      metalness: 0.55,
+      envMapIntensity: 0.18,
+    });
+  });
+}
+
 // Лицевая пластина пульта вызова лифта
 export function createCallPanelMaterial() {
   return cached('callPanel', () => {

@@ -27,6 +27,7 @@ import {
   createBrokenConcreteMaterial,
   createRebarMaterial,
   createCallPanelMaterial,
+  createCabinPanelMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -977,6 +978,8 @@ export function buildLevel(scene, stage = 1) {
       const wz = r * TILE;
 
       if (ACTIVE_MAP[r][c] === '#') {
+        // На 1-й главе оставляем тайл (12, 9) пустым под реальную проходимую кабину лифта
+        if (stage === 1 && c === 12 && r === 9) continue;
         const useStencil = stencilTargets.has(`${c},${r}`);
         const pickVar = (c * 7 + r * 13) % 4;
         const baseMat = useStencil
@@ -1922,30 +1925,106 @@ export function buildLevel(scene, stage = 1) {
   const pocketW = 0.72; // ширина стальных карманов по бокам проёма (±0.85..±1.57)
   const slideDist = 0.74; // створки разъезжаются внутрь карманов, оставляя кромку 11 см как в настоящем грузовом лифте
 
-  // 1. Реальный тёмный интерьер кабины/шлюза за дверями
+  // 1. Реальная проходимая 3D-кабина лифта (Глава 1) или ниша выхода (Глава 2)
+  let cabinBtn2Target = null;
+  let cabinBtn2Mat = null;
+  let elevClosedCollider = null;
   if (stage === 1) {
-    const cabinBackMat = new THREE.MeshStandardMaterial({ color: 0x1e2120, roughness: 0.78, metalness: 0.58, envMapIntensity: 0.14 });
-    const cabinBack = new THREE.Mesh(makeWorldBoxGeo(0.04, doorH + 0.04, 1.76, 1.2), cabinBackMat);
-    cabinBack.position.set(wallX - 0.02, doorH * 0.5, elevZ);
-    elevGroup.add(cabinBack);
+    const cabinDepth = 2.08; // x: elevX..wallX+2.08 (можно спокойно зайти внутрь!)
+    const cabinMidX = wallX + 0.9;
+    const cabinHalfW = 0.92;
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x242726, roughness: 0.76, metalness: 0.56, envMapIntensity: 0.18 });
+
+    // Пол, потолок, задняя и две боковые стенки кабины
+    const cabShell = [
+      placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, 0.04, cabinHalfW * 2 + 0.08, 1.4), cabinMidX, 0.02, elevZ),
+      placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, 0.05, cabinHalfW * 2 + 0.08, 1.4), cabinMidX, doorH + 0.02, elevZ),
+      placeGeo(makeWorldBoxGeo(0.06, doorH + 0.04, cabinHalfW * 2 + 0.08, 1.4), wallX + cabinDepth, doorH * 0.5, elevZ),
+      placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, doorH + 0.04, 0.06, 1.4), cabinMidX, doorH * 0.5, elevZ - cabinHalfW),
+      placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, doorH + 0.04, 0.06, 1.4), cabinMidX, doorH * 0.5, elevZ + cabinHalfW),
+    ];
+    elevGroup.add(new THREE.Mesh(mergeGeoList(cabShell), cabinMat));
+
+    // Вертикальные рёбра жёсткости по стенкам кабины
     const ribGeos = [];
-    for (let z = -0.72; z <= 0.72; z += 0.24) {
-      ribGeos.push(placeGeo(new THREE.BoxGeometry(0.022, doorH - 0.1, 0.03), wallX - 0.05, doorH * 0.5, elevZ + z));
+    for (let z = -0.72; z <= 0.72; z += 0.36) {
+      ribGeos.push(placeGeo(new THREE.BoxGeometry(0.024, doorH - 0.1, 0.032), wallX + cabinDepth - 0.04, doorH * 0.5, elevZ + z));
     }
-    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.28, 0.04, 1.78), wallX - 0.14, 0.02, elevZ));
-    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.28, 0.04, 1.78), wallX - 0.14, doorH, elevZ));
+    for (let x = wallX + 0.32; x <= wallX + 1.85; x += 0.5) {
+      ribGeos.push(placeGeo(new THREE.BoxGeometry(0.032, doorH - 0.1, 0.024), x, doorH * 0.5, elevZ - cabinHalfW + 0.04));
+      ribGeos.push(placeGeo(new THREE.BoxGeometry(0.032, doorH - 0.1, 0.024), x, doorH * 0.5, elevZ + cabinHalfW - 0.04));
+    }
     elevGroup.add(new THREE.Mesh(mergeGeoList(ribGeos), darkMetalMat));
-    // Поручень и слабый плафон внутри кабины
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.48, 8), chromeMat);
-    rail.rotation.x = Math.PI * 0.5;
-    rail.position.set(wallX - 0.11, 0.98, elevZ);
-    elevGroup.add(rail);
+
+    // Поручни на задней и правой стене + слабый плафон внутри кабины
+    const railBack = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.46, 8), chromeMat);
+    railBack.rotation.x = Math.PI * 0.5;
+    railBack.position.set(wallX + cabinDepth - 0.11, 0.96, elevZ);
+    elevGroup.add(railBack);
+    const railRight = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.56, 8), chromeMat);
+    railRight.rotation.z = Math.PI * 0.5;
+    railRight.position.set(wallX + 1.0, 0.96, elevZ + cabinHalfW - 0.1);
+    elevGroup.add(railRight);
+
     const cabStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.02, 1.1),
-      new THREE.MeshBasicMaterial({ color: 0x5c685e })
+      new THREE.BoxGeometry(1.15, 0.022, 0.16),
+      new THREE.MeshBasicMaterial({ color: 0x7a8579 })
     );
-    cabStrip.position.set(wallX - 0.14, doorH - 0.03, elevZ);
+    cabStrip.position.set(wallX + 0.95, doorH - 0.02, elevZ);
     elevGroup.add(cabStrip);
+    // Мягкий интерьерный свет, чтобы панель этажей хорошо читалась внутри
+    const cabGlow = new THREE.PointLight(0x9ca898, 1.5, 4.0, 1.6);
+    cabGlow.position.set(wallX + 0.95, doorH - 0.18, elevZ);
+    elevGroup.add(cabGlow);
+
+    // Внутренний пульт управления кабины на левой (северной) стене
+    const cpX = wallX + 0.56;
+    const cpY = 1.24;
+    const cpZ = elevZ - cabinHalfW + 0.055;
+    const cpBody = new THREE.Mesh(makeWorldBoxGeo(0.22, 0.44, 0.06, 0.6), darkTrimMat);
+    cpBody.position.set(cpX, cpY, cpZ);
+    elevGroup.add(cpBody);
+    const cpFace = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.40), createCabinPanelMaterial());
+    cpFace.position.set(cpX, cpY, cpZ + 0.032);
+    elevGroup.add(cpFace);
+
+    // Кнопка 2-го этажа (подсвечивается после подачи питания), кнопка 1 и кнопка СТОП
+    cabinBtn2Mat = new THREE.MeshStandardMaterial({ color: 0x3b3832, emissive: 0x6b2822, emissiveIntensity: 0.45, roughness: 0.4, metalness: 0.4 });
+    const btn2Ring = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.018, 14), brassMat);
+    btn2Ring.rotation.x = Math.PI * 0.5;
+    btn2Ring.position.set(cpX + 0.025, cpY + 0.065, cpZ + 0.036);
+    elevGroup.add(btn2Ring);
+    const btn2Cap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.026, 14), cabinBtn2Mat);
+    btn2Cap.rotation.x = Math.PI * 0.5;
+    btn2Cap.position.set(cpX + 0.025, cpY + 0.065, cpZ + 0.044);
+    elevGroup.add(btn2Cap);
+
+    const btn1Cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.022, 14), darkMetalMat);
+    btn1Cap.rotation.x = Math.PI * 0.5;
+    btn1Cap.position.set(cpX + 0.025, cpY - 0.025, cpZ + 0.04);
+    elevGroup.add(btn1Cap);
+
+    const stopCap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.026, 14), new THREE.MeshStandardMaterial({ color: 0x7c2a24, roughness: 0.5 }));
+    stopCap.rotation.x = Math.PI * 0.5;
+    stopCap.position.set(cpX, cpY - 0.115, cpZ + 0.042);
+    elevGroup.add(stopCap);
+
+    // Коллайдеры стенок кабины (зад, север, юг) + отключаемый коллайдер закрытых дверей
+    const backBox = { minX: wallX + cabinDepth - 0.06, maxX: wallX + cabinDepth + 0.25, minZ: elevZ - cabinHalfW - 0.1, maxZ: elevZ + cabinHalfW + 0.1 };
+    const northBox = { minX: elevX, maxX: wallX + cabinDepth + 0.2, minZ: elevZ - cabinHalfW - 0.2, maxZ: elevZ - cabinHalfW + 0.06 };
+    const southBox = { minX: elevX, maxX: wallX + cabinDepth + 0.2, minZ: elevZ + cabinHalfW - 0.06, maxZ: elevZ + cabinHalfW + 0.2 };
+    elevClosedCollider = { minX: elevX - 0.06, maxX: elevX + 0.14, minZ: elevZ - 0.96, maxZ: elevZ + 0.96, disabled: false };
+    colliders.push(backBox, northBox, southBox, elevClosedCollider);
+    wallBoxes.push(backBox, northBox, southBox);
+
+    cabinBtn2Target = {
+      type: 'elevator_btn2',
+      label: 'Этаж 2',
+      hitPos: new THREE.Vector3(cpX + 0.025, cpY + 0.065, cpZ + 0.055),
+      radius: 1.25,
+      requiresOpenElevator: true,
+    };
+    interactables.push(cabinBtn2Target);
   } else {
     const daylight = new THREE.Mesh(
       new THREE.PlaneGeometry(1.72, doorH),
@@ -2078,6 +2157,8 @@ export function buildLevel(scene, stage = 1) {
     baseZL: leafL.baseZ,
     baseZR: leafR.baseZ,
     slideDist,
+    closedCollider: elevClosedCollider,
+    btn2Mat: cabinBtn2Mat,
     open: false,
     openProgress: 0,
     hitPos: new THREE.Vector3(elevX - 0.2, 1.4, elevZ),

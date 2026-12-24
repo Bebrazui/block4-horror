@@ -656,6 +656,8 @@ const game = {
   stage: 1,
   nextStage: 2,
   hasStarted: false,
+  ridingElevator: false,
+  rideTimer: 0,
   notesRead: new Set(),
   inventory: { batteries: 0, stones: 0, notes: [] },
   transitionTimer: 0,
@@ -783,6 +785,8 @@ function loadStage(stage, keepElapsed = false) {
   game.prevEntityMode = 'patrol';
   game.threatCharge = 0;
   game.spawnGrace = 2.5;
+  game.ridingElevator = false;
+  game.rideTimer = 0;
   lastEntityDist = 999;
   game.activeTarget = null;
   damageVignette.style.background = '';
@@ -880,6 +884,7 @@ function isInPuddle(x, z) {
 
 function resolveCollisions(pos, radius = 0.42) {
   for (const box of level.colliders) {
+    if (box.disabled) continue;
     const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
     const closestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
     const dx = pos.x - closestX;
@@ -1095,6 +1100,11 @@ function openElevatorImmediate() {
   if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(col);
   level.elevatorTarget.open = true;
   level.elevatorTarget.openProgress = 1;
+  if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = true;
+  if (level.elevatorTarget.btn2Mat) {
+    level.elevatorTarget.btn2Mat.emissive.setHex(0x6f8a68);
+    level.elevatorTarget.btn2Mat.emissiveIntensity = 1.1;
+  }
   if (level.elevatorTarget.leafL && level.elevatorTarget.leafR) {
     level.elevatorTarget.leafL.position.z = level.elevatorTarget.baseZL - level.elevatorTarget.slideDist;
     level.elevatorTarget.leafR.position.z = level.elevatorTarget.baseZR + level.elevatorTarget.slideDist;
@@ -1599,6 +1609,7 @@ function findInteractTarget() {
   for (const item of level.interactables) {
     if (item.collected) continue;
     if (item.requiresOpenLocker && !item.requiresOpenLocker.open) continue;
+    if (item.requiresOpenElevator && (!level.elevatorTarget || !level.elevatorTarget.open || game.ridingElevator)) continue;
     const hp = item.type === 'debris' && !item.requiresOpenLocker ? item.group.position : item.hitPos;
     const dx = hp.x - camera.position.x;
     const dy = hp.y - camera.position.y;
@@ -1641,12 +1652,13 @@ function getInteractLabel(item) {
   if (item.type === 'elevator') {
     if (game.stage === 1) {
       if (!level.panelTarget || level.panelTarget.installed < 3) return 'Нет питания';
-      return item.open ? 'Подняться на верхний шлюз' : 'Вызвать лифт';
+      return item.open ? 'Войдите в лифт' : 'Вызвать лифт';
     }
     const turned = level.valves.filter((v) => v.turned).length;
     if (turned < 2) return `Шлюз под давлением (${turned}/2)`;
     return 'Выйти наружу';
   }
+  if (item.type === 'elevator_btn2') return 'Этаж 2';
   return item.label || '';
 }
 
@@ -1748,15 +1760,28 @@ function performInteract() {
         if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(0x6f8a68);
         if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(0x6f8a68);
         level.elevatorTarget.open = true;
+        if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = true;
+        if (level.elevatorTarget.btn2Mat) {
+          level.elevatorTarget.btn2Mat.emissive.setHex(0x6f8a68);
+          level.elevatorTarget.btn2Mat.emissiveIntensity = 1.1;
+        }
         setTimeout(() => audio.playElevatorOpen(), countToInsert * 190 + 120);
         entity.hearNoise(level.elevatorTarget.hitPos, 4.0);
       }
       saveGame('autosave', true);
     }
+  } else if (item.type === 'elevator_btn2') {
+    if (game.stage === 1 && level.elevatorTarget.open && !game.ridingElevator) {
+      game.ridingElevator = true;
+      game.rideTimer = 0;
+      game.spawnGrace = 4.0;
+      level.elevatorTarget.open = false;
+      if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = false;
+      audio.playFlashlightClick(true);
+      audio.playElevatorOpen();
+    }
   } else if (item.type === 'elevator') {
-    if (game.stage === 1 && level.panelTarget && level.panelTarget.installed >= 3 && item.open) {
-      startChapterTransition(2);
-    } else if (game.stage === 2 && item.open) {
+    if (game.stage === 2 && item.open) {
       endGame('win');
     }
   }
@@ -2669,6 +2694,21 @@ function animate(now) {
       if (level.elevatorTarget.leafL && level.elevatorTarget.leafR) {
         level.elevatorTarget.leafL.position.z = level.elevatorTarget.baseZL - ease * level.elevatorTarget.slideDist;
         level.elevatorTarget.leafR.position.z = level.elevatorTarget.baseZR + ease * level.elevatorTarget.slideDist;
+      }
+    } else if (!level.elevatorTarget.open && level.elevatorTarget.openProgress > 0) {
+      level.elevatorTarget.openProgress = Math.max(0, level.elevatorTarget.openProgress - dt * 0.65);
+      const ease = 1 - Math.pow(1 - level.elevatorTarget.openProgress, 2.2);
+      if (level.elevatorTarget.leafL && level.elevatorTarget.leafR) {
+        level.elevatorTarget.leafL.position.z = level.elevatorTarget.baseZL - ease * level.elevatorTarget.slideDist;
+        level.elevatorTarget.leafR.position.z = level.elevatorTarget.baseZR + ease * level.elevatorTarget.slideDist;
+      }
+    }
+    if (game.ridingElevator) {
+      game.rideTimer += dt;
+      if (game.rideTimer >= 1.35) {
+        game.ridingElevator = false;
+        startChapterTransition(2);
+        return;
       }
     }
     if (level.valves) {
