@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#070707" />
+    <title>Блок 4</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0c0b'/%3E%3Crect x='5' y='5' width='22' height='22' fill='none' stroke='%23a8874b' stroke-width='2'/%3E%3Cpath d='M12 10h6a3 3 0 0 1 0 6h-6zm0 6h7a3 3 0 0 1 0 6h-7z' fill='%23dcd8cf'/%3E%3C/svg%3E"
+    />
+    <script type="module" crossorigin src="./assets/index-DxYgngSU.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DLq6nPmX.css">
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Отдельный экран загрузки (показывается сразу с первого кадра) -->
+    <div id="loading-screen" class="loading-screen">
+      <div class="loading-panel">
+        <div class="loading-title">Блок 4</div>
+        <div class="loading-track">
+          <div id="loading-fill" class="loading-fill"></div>
+        </div>
+        <div id="loading-step" class="loading-step">Инициализация</div>
+      </div>
+    </div>
+
+    <!-- Едва заметный виньетный слой при низкой выносливости/опасности -->
+    <div id="damage-vignette" class="vignette" aria-hidden="true"></div>
+    <div id="grain-overlay" class="grain" aria-hidden="true"></div>
+    <div id="fade-curtain" class="fade-curtain" aria-hidden="true"></div>
+
+    <!-- Первичная калибровка яркости -->
+    <div id="calibration-screen" class="overlay calibration-overlay hidden">
+      <div class="menu-panel calib-panel">
+        <div class="menu-header">
+          <h2 class="title calib-title">Настройка яркости</h2>
+          <p class="subtitle">Отрегулируйте ползунок так, чтобы левый знак едва различался на чёрном фоне</p>
+        </div>
+
+        <div class="calib-boxes">
+          <div class="calib-box" id="calib-box-1">
+            <svg class="calib-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 4l8 16H4L12 4Z" />
+            </svg>
+          </div>
+          <div class="calib-box" id="calib-box-2">
+            <svg class="calib-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="7" />
+            </svg>
+          </div>
+          <div class="calib-box" id="calib-box-3">
+            <svg class="calib-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="5" y="5" width="14" height="14" />
+            </svg>
+          </div>
+        </div>
+
+        <label class="setting-row">
+          <span class="setting-label">Яркость</span>
+          <span id="val-calib-gamma" class="setting-value">1.00</span>
+          <input id="opt-calib-gamma" class="range" type="range" min="0.65" max="1.65" step="0.05" value="1.0" />
+        </label>
+
+        <button id="btn-calib-done" class="btn btn-primary" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M5 12l5 5 9-9" />
+          </svg>
+          <span>Продолжить</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Минимальный игровой HUD (без текстовых инструкций и плашек) -->
+    <div id="hud" class="hud hidden">
+      <div class="crosshair-wrap">
+        <div id="crosshair" class="crosshair"></div>
+        <div id="interact-label" class="interact-label hidden"></div>
+      </div>
+
+      <div class="hud-corner">
+        <div class="hud-metric" title="Заряд фонаря">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">
+            <path d="M14 4H6v16h8l4-4V8l-4-4Z" />
+            <path d="M14 4v16" />
+            <path d="M2 10h2M2 14h2" />
+          </svg>
+          <div class="bar-track">
+            <div id="battery-fill" class="bar-fill"></div>
+          </div>
+        </div>
+
+        <div id="hud-counter" class="hud-metric" title="Предохранители">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">
+            <rect x="6" y="4" width="12" height="16" />
+            <path d="M9 9h6M9 15h6" />
+            <path d="M12 9v6" />
+          </svg>
+          <div class="fuse-slots" id="fuse-slots">
+            <span class="fuse-slot"></span>
+            <span class="fuse-slot"></span>
+            <span class="fuse-slot"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Сенсорное управление (показывается только на устройствах с тач-экраном) -->
+      <div id="touch-controls" class="touch-controls">
+        <div class="touch-top-right">
+          <button id="btn-touch-inv" class="touch-btn touch-small" type="button" aria-label="Инвентарь">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="5" y="7" width="14" height="13" />
+              <path d="M9 7V5a3 3 0 0 1 6 0v2" />
+            </svg>
+          </button>
+          <button id="btn-touch-pause" class="touch-btn touch-small" type="button" aria-label="Пауза">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M8 5v14M16 5v14" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="touch-joystick" class="touch-joystick" aria-label="Движение">
+          <div id="touch-stick" class="touch-stick"></div>
+        </div>
+
+        <div class="touch-actions">
+          <button id="btn-touch-throw" class="touch-btn touch-interact" type="button" aria-label="Бросить камень">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M6 16l6-8 6 5-3 6-7-1-2-2Z" />
+            </svg>
+          </button>
+          <button id="btn-touch-interact" class="touch-btn touch-interact" type="button" aria-label="Действие">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <circle cx="12" cy="12" r="7" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" />
+            </svg>
+          </button>
+          <button id="btn-touch-flashlight" class="touch-btn active" type="button" aria-label="Фонарик">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square">
+              <path d="M14 5H7v14h7l4-3.5v-7L14 5Z" />
+              <path d="M14 5v14" />
+            </svg>
+          </button>
+          <button id="btn-touch-crouch" class="touch-btn" type="button" aria-label="Присесть">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M6 10l6 6 6-6" />
+              <path d="M6 19h12" />
+            </svg>
+          </button>
+          <button id="btn-touch-sprint" class="touch-btn" type="button" aria-label="Бег">
+            <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M6 6l6 6-6 6" />
+              <path d="M12 6l6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Инвентарь -->
+    <div id="inventory-overlay" class="overlay note-overlay hidden">
+      <div class="note-sheet inv-sheet">
+        <div class="note-meta">
+          <span>Инвентарь</span>
+          <span id="inv-count">0</span>
+        </div>
+        <div id="inv-list" class="inv-list"></div>
+        <button id="btn-inv-close" class="btn" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+          <span>Закрыть</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Просмотр найденной записки -->
+    <div id="note-overlay" class="overlay note-overlay hidden">
+      <div class="note-sheet">
+        <div class="note-meta">
+          <span id="note-code"></span>
+          <span id="note-date"></span>
+        </div>
+        <h2 id="note-title" class="note-title"></h2>
+        <div id="note-body" class="note-body"></div>
+        <button id="btn-note-close" class="btn" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+          <span>Закрыть</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Короткая заставка перехода между главами -->
+    <div id="chapter-card" class="chapter-card hidden">
+      <div id="chapter-title" class="chapter-title"></div>
+      <div id="chapter-subtitle" class="chapter-subtitle"></div>
+    </div>
+
+    <!-- Стартовое меню / Пауза -->
+    <div id="menu-screen" class="overlay hidden">
+      <div class="menu-panel">
+        <div class="menu-header">
+          <h1 id="menu-title" class="title">Блок 4</h1>
+          <p id="menu-subtitle" class="subtitle">Подземный технический ярус</p>
+        </div>
+
+        <nav id="menu-main" class="menu-list">
+          <button id="btn-start" class="btn btn-primary" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M7 5l12 7-12 7V5Z" />
+            </svg>
+            <span id="btn-start-text">Начать</span>
+          </button>
+
+          <button id="btn-controls" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="3" y="6" width="18" height="12" />
+              <path d="M7 10h2M11 10h2M15 10h2M7 14h10" />
+            </svg>
+            <span>Управление</span>
+          </button>
+
+          <button id="btn-settings" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
+            </svg>
+            <span>Настройки</span>
+          </button>
+
+          <button id="btn-restart" class="btn hidden" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5" />
+              <path d="M4 4v4.5h4.5" />
+            </svg>
+            <span>Начать заново</span>
+          </button>
+        </nav>
+
+        <!-- Отдельная панель управления (только в меню) -->
+        <section id="panel-controls" class="sub-panel hidden">
+          <div class="sub-panel-title">Управление</div>
+          <dl class="controls-grid controls-desktop">
+            <dt>Передвижение</dt><dd>W A S D</dd>
+            <dt>Обзор</dt><dd>Мышь</dd>
+            <dt>Бег</dt><dd>Shift</dd>
+            <dt>Присесть</dt><dd>C или Ctrl</dd>
+            <dt>Фонарик</dt><dd>F</dd>
+            <dt>Действие</dt><dd>E или ЛКМ</dd>
+            <dt>Инвентарь</dt><dd>I или Tab</dd>
+            <dt>Бросить камень</dt><dd>Q</dd>
+            <dt>Пауза</dt><dd>Esc</dd>
+          </dl>
+          <dl class="controls-grid controls-touch">
+            <dt>Передвижение</dt><dd>Стик слева</dd>
+            <dt>Обзор</dt><dd>Свайп по экрану</dd>
+            <dt>Бег и присед</dt><dd>Кнопки справа</dd>
+            <dt>Фонарик</dt><dd>Кнопка справа</dd>
+            <dt>Действие</dt><dd>Кнопка справа</dd>
+            <dt>Инвентарь</dt><dd>Кнопка сверху</dd>
+            <dt>Бросить камень</dt><dd>Кнопка справа</dd>
+            <dt>Пауза</dt><dd>Кнопка сверху</dd>
+          </dl>
+          <div class="objective-note">
+            Найдите 3 предохранителя, вставьте их в щиток у лифта и выйдите на поверхность. Бег и свет выдают ваше положение.
+          </div>
+          <button id="btn-controls-back" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            <span>Назад</span>
+          </button>
+        </section>
+
+        <!-- Отдельная панель настроек -->
+        <section id="panel-settings" class="sub-panel hidden">
+          <div class="sub-panel-title">Настройки</div>
+
+          <label class="setting-row">
+            <span class="setting-label">Чувствительность обзора</span>
+            <span id="val-sensitivity" class="setting-value">1.2</span>
+            <input id="opt-sensitivity" class="range" type="range" min="0.4" max="3.0" step="0.1" value="1.2" />
+          </label>
+
+          <label class="setting-row">
+            <span class="setting-label">Яркость</span>
+            <span id="val-gamma" class="setting-value">1.00</span>
+            <input id="opt-gamma" class="range" type="range" min="0.65" max="1.65" step="0.05" value="1.0" />
+          </label>
+
+          <label class="setting-row">
+            <span class="setting-label">Громкость звука</span>
+            <span id="val-volume" class="setting-value">85%</span>
+            <input id="opt-volume" class="range" type="range" min="0" max="1" step="0.05" value="0.85" />
+          </label>
+
+          <label class="setting-check">
+            <input id="opt-invert-y" type="checkbox" />
+            <span>Инверсия обзора по вертикали</span>
+          </label>
+
+          <button id="btn-settings-back" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            <span>Назад</span>
+          </button>
+        </section>
+      </div>
+    </div>
+
+    <!-- Экран завершения -->
+    <div id="end-screen" class="overlay hidden">
+      <div class="menu-panel">
+        <div class="menu-header">
+          <h2 id="end-title" class="title">Связь потеряна</h2>
+          <p id="end-subtitle" class="subtitle"></p>
+        </div>
+        <div class="menu-list">
+          <button id="btn-retry" class="btn btn-primary" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5" />
+              <path d="M4 4v4.5h4.5" />
+            </svg>
+            <span>Повторить</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

@@ -1,0 +1,1452 @@
+import * as THREE from 'three';
+import {
+  createWallMaterials,
+  createFloorMaterial,
+  createCeilingMaterial,
+  createRustMetalMaterial,
+  createWoodMaterial,
+  createTableTopMaterial,
+  createBatteryLabelMaterial,
+  createFuseBodyMaterial,
+  createBarrelMaterial,
+  createLampHousingMaterial,
+  createLampTubeShaderMaterial,
+  createHazardDoorMaterial,
+  createPuddleMaterial,
+  createLightConeTexture,
+  createLightHaloTexture,
+  createContactShadowTexture,
+  createEdgeAOTexture,
+  createFloorGrimeTexture,
+} from './textures.js';
+
+export const TILE = 3.6;
+export const WALL_H = 3.35;
+
+// Две карты 13x11: Глава 1 (Секция II) и Глава 2 (Насосная / Верхний шлюз)
+const MAPS = {
+  1: [
+    '#############',
+    '#...#...#...#',
+    '#...#.#...#.#',
+    '#.#...#.#...#',
+    '#.#.###.#.###',
+    '#...#...#...#',
+    '###.#.#.#.###',
+    '#...#.#.#...#',
+    '#.#...#...#.#',
+    '#...#...#...#',
+    '#############',
+  ],
+  2: [
+    '#############',
+    '#...#...#...#',
+    '#.#.#.#.#.#.#',
+    '#.....#.....#',
+    '#.###...###.#',
+    '#...#...#...#',
+    '#.###.#.###.#',
+    '#...#...#...#',
+    '#.#...#...#.#',
+    '#...#...#...#',
+    '#############',
+  ],
+};
+
+let ACTIVE_MAP = MAPS[1];
+
+export const MAP_ROWS = MAPS[1].length;
+export const MAP_COLS = MAPS[1][0].length;
+
+export function tileToWorld(col, row) {
+  return new THREE.Vector3(col * TILE, 0, row * TILE);
+}
+
+export function worldToTile(x, z) {
+  return {
+    col: Math.max(0, Math.min(MAP_COLS - 1, Math.round(x / TILE))),
+    row: Math.max(0, Math.min(MAP_ROWS - 1, Math.round(z / TILE))),
+  };
+}
+
+export function isWalkable(col, row) {
+  if (row < 0 || row >= MAP_ROWS || col < 0 || col >= MAP_COLS) return false;
+  return ACTIVE_MAP[row][col] !== '#';
+}
+
+// Подсчёт отдельных бетонных стен между двумя точками (для акустической окклюзии звука)
+export function countWallsBetween(ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.6) return 0;
+  const steps = Math.min(48, Math.ceil(dist / 0.45));
+  let walls = 0;
+  let lastWallKey = -1;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const tile = worldToTile(ax + dx * t, az + dz * t);
+    if (!isWalkable(tile.col, tile.row)) {
+      const k = tile.row * MAP_COLS + tile.col;
+      if (k !== lastWallKey) {
+        walls++;
+        lastWallKey = k;
+        if (walls >= 3) return 3;
+      }
+    } else {
+      lastWallKey = -1;
+    }
+  }
+  return walls;
+}
+
+export function findPath(startCol, startRow, goalCol, goalRow) {
+  if (!isWalkable(goalCol, goalRow)) return [];
+  const key = (c, r) => `${c},${r}`;
+  const queue = [{ c: startCol, r: startRow }];
+  const cameFrom = new Map();
+  cameFrom.set(key(startCol, startRow), null);
+
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let found = false;
+
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (cur.c === goalCol && cur.r === goalRow) {
+      found = true;
+      break;
+    }
+    for (const [dc, dr] of dirs) {
+      const nc = cur.c + dc;
+      const nr = cur.r + dr;
+      const nk = key(nc, nr);
+      if (isWalkable(nc, nr) && !cameFrom.has(nk)) {
+        cameFrom.set(nk, cur);
+        queue.push({ c: nc, r: nr });
+      }
+    }
+  }
+
+  if (!found) return [];
+  const path = [];
+  let cur = { c: goalCol, r: goalRow };
+  while (cur) {
+    path.push(cur);
+    cur = cameFrom.get(key(cur.c, cur.r));
+  }
+  path.reverse();
+  if (path.length > 1) path.shift();
+  return path;
+}
+
+// Небольшой проработанный технический столик (ножки, царги, полка, бортик, мелочи на столешнице)
+function createSmallTable(wx, wz, mats, rotY = 0, height = 0.78, width = 0.86, depth = 0.58) {
+  const g = new THREE.Group();
+  g.position.set(wx, 0, wz);
+  g.rotation.y = rotY;
+
+  const legX = width * 0.5 - 0.055;
+  const legZ = depth * 0.5 - 0.055;
+  const legGeo = new THREE.BoxGeometry(0.042, height - 0.03, 0.042);
+  const footGeo = new THREE.BoxGeometry(0.068, 0.024, 0.068);
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(legGeo, mats.darkMetalMat);
+      leg.position.set(sx * legX, (height - 0.03) * 0.5 + 0.012, sz * legZ);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      g.add(leg);
+
+      // Резиновая/металлическая пятка
+      const foot = new THREE.Mesh(footGeo, mats.rubberMat);
+      foot.position.set(sx * legX, 0.012, sz * legZ);
+      g.add(foot);
+    }
+  }
+
+  // Верхние царги (каркас под столешницей)
+  const railFrontGeo = new THREE.BoxGeometry(width - 0.09, 0.048, 0.022);
+  const railSideGeo = new THREE.BoxGeometry(0.022, 0.048, depth - 0.09);
+  for (const sz of [-1, 1]) {
+    const rf = new THREE.Mesh(railFrontGeo, mats.metalMat);
+    rf.position.set(0, height - 0.062, sz * legZ);
+    g.add(rf);
+  }
+  for (const sx of [-1, 1]) {
+    const rs = new THREE.Mesh(railSideGeo, mats.metalMat);
+    rs.position.set(sx * legX, height - 0.062, 0);
+    g.add(rs);
+  }
+
+  // Нижняя полка и перемычки
+  const shelfY = height * 0.28;
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(width - 0.08, 0.018, depth - 0.08), mats.darkMetalMat);
+  shelf.position.set(0, shelfY, 0);
+  shelf.receiveShadow = true;
+  g.add(shelf);
+
+  // Столешница с текстурой потёртой эмали и металлическим кантом
+  const topRim = new THREE.Mesh(new THREE.BoxGeometry(width, 0.034, depth), mats.metalMat);
+  topRim.position.set(0, height - 0.017, 0);
+  topRim.castShadow = true;
+  topRim.receiveShadow = true;
+  g.add(topRim);
+
+  const topPlate = new THREE.Mesh(new THREE.BoxGeometry(width - 0.026, 0.012, depth - 0.026), mats.tableTopMat);
+  topPlate.position.set(0, height + 0.002, 0);
+  topPlate.receiveShadow = true;
+  g.add(topPlate);
+
+  // Невысокий задний бортик
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(width, 0.042, 0.018), mats.metalMat);
+  lip.position.set(0, height + 0.021, -depth * 0.5 + 0.009);
+  g.add(lip);
+
+  // Угловые болты крепления столешницы
+  const boltGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.01, 6);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const bolt = new THREE.Mesh(boltGeo, mats.brassMat);
+      bolt.position.set(sx * (width * 0.5 - 0.035), height + 0.009, sz * (depth * 0.5 - 0.035));
+      g.add(bolt);
+    }
+  }
+
+  // Мелкая деталь на нижней полке (жестяная банка или ящичек)
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.16), mats.woodMat);
+  box.position.set(-width * 0.22, shelfY + 0.068, 0.04);
+  box.rotation.y = 0.28;
+  g.add(box);
+
+  // Пара мелких гаек/болтов на краю столешницы
+  for (let i = 0; i < 3; i++) {
+    const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.01, 6), mats.chromeMat);
+    nut.position.set(width * 0.3 + (i - 1) * 0.035, height + 0.013, -0.1 + (i % 2) * 0.04);
+    g.add(nut);
+  }
+
+  return { group: g, topY: height + 0.008 };
+}
+
+// Проработанная промышленная батарейка (этикетка, вальцовка, изолятор, плюсовой колпачок)
+function createDetailedBattery(mats) {
+  const g = new THREE.Group();
+
+  // Основной корпус с текстурной обёрткой (цилиндр с открытыми торцами + крышки)
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.168, 20, 1, true), mats.batteryLabelMat);
+  g.add(body);
+
+  // Металлические торцы (вальцовка сверху и снизу)
+  const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.0445, 0.0445, 0.014, 20), mats.chromeMat);
+  capTop.position.y = 0.086;
+  g.add(capTop);
+
+  const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.0445, 0.043, 0.014, 20), mats.chromeMat);
+  capBot.position.y = -0.086;
+  g.add(capBot);
+
+  // Тёмное изоляционное кольцо вокруг плюса
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0045, 8, 20), mats.rubberMat);
+  ring.rotation.x = Math.PI * 0.5;
+  ring.position.y = 0.094;
+  g.add(ring);
+
+  // Ступенчатый плюсовой контакт (латунь)
+  const plusBase = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.008, 16), mats.brassMat);
+  plusBase.position.y = 0.097;
+  g.add(plusBase);
+
+  const plusTip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.014, 16), mats.brassMat);
+  plusTip.position.y = 0.106;
+  g.add(plusTip);
+
+  // Отрицательная площадка снизу
+  const minusPad = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.004, 16), mats.darkMetalMat);
+  minusPad.position.y = -0.094;
+  g.add(minusPad);
+
+  // Лёгкий Sprite-ореол вместо PointLight (0 нагрузки на освещение всех стен/пола!)
+  return { group: g, haloColor: 0x88a47c };
+}
+
+// Проработанный предохранитель на карболитовом лотке
+function createDetailedFuse(mats) {
+  const g = new THREE.Group();
+
+  // Керамический корпус с маркировкой
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.24, 20), mats.fuseBodyMat);
+  body.rotation.z = Math.PI * 0.5;
+  g.add(body);
+
+  // Рифлёные латунные колпачки с поясками
+  for (const dir of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.068, 20), mats.brassMat);
+    cap.rotation.z = Math.PI * 0.5;
+    cap.position.x = dir * 0.142;
+    g.add(cap);
+
+    const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.012, 20), mats.brassMat);
+    flange.rotation.z = Math.PI * 0.5;
+    flange.position.x = dir * 0.11;
+    g.add(flange);
+
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.038), mats.chromeMat);
+    blade.position.x = dir * 0.19;
+    g.add(blade);
+  }
+
+  // Тёмная смотровая вставка с тонкой нитью
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.022, 0.022), mats.rubberMat);
+  win.position.set(0, 0.041, 0);
+  g.add(win);
+
+  const wire = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.003, 0.003, 0.074, 6),
+    new THREE.MeshBasicMaterial({ color: 0xe6bf6a })
+  );
+  wire.rotation.z = Math.PI * 0.5;
+  wire.position.set(0, 0.046, 0);
+  g.add(wire);
+
+  return { group: g, haloColor: 0xb88f46 };
+}
+
+// Проработанный печатный лист-журнал (сюжетная записка)
+function createNoteMesh(wx, wz, y, rotY = 0) {
+  const g = new THREE.Group();
+  g.position.set(wx, y, wz);
+  g.rotation.y = rotY;
+
+  const paperMat = new THREE.MeshStandardMaterial({
+    color: 0xc2b99f,
+    roughness: 0.92,
+    metalness: 0.02,
+    emissive: 0x3b3528,
+    emissiveIntensity: 0.32,
+  });
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.006, 0.3), paperMat);
+  g.add(sheet);
+
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0x2c2924 });
+  for (let i = 0; i < 5; i++) {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.15 - (i % 2) * 0.03, 0.002, 0.01), lineMat);
+    line.position.set(-0.01, 0.004, -0.09 + i * 0.042);
+    g.add(line);
+  }
+  return g;
+}
+
+// 3D-запорный вентиль на вертикальной магистральной трубе (Глава 2)
+function createValveAssembly(wx, wz, mats) {
+  const g = new THREE.Group();
+  g.position.set(wx, 0, wz);
+
+  const vPipeGeo = new THREE.CylinderGeometry(0.14, 0.14, WALL_H, 14);
+  {
+    const uv = vPipeGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * 0.6, uv.getY(i) * (WALL_H / 1.6));
+    }
+    uv.needsUpdate = true;
+  }
+  const pipe = new THREE.Mesh(vPipeGeo, mats.pipeMat);
+  pipe.position.y = WALL_H * 0.5;
+  g.add(pipe);
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.36, 14), mats.darkMetalMat);
+  body.position.y = 1.32;
+  g.add(body);
+
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.24, 10), mats.chromeMat);
+  stem.rotation.x = Math.PI * 0.5;
+  stem.position.set(0, 1.32, 0.22);
+  g.add(stem);
+
+  const wheel = new THREE.Group();
+  wheel.position.set(0, 1.32, 0.32);
+
+  const valveRed = new THREE.MeshStandardMaterial({
+    color: 0x7c2a24,
+    roughness: 0.56,
+    metalness: 0.45,
+    emissive: 0x3b120e,
+    emissiveIntensity: 0.45,
+  });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.028, 10, 22), valveRed);
+  wheel.add(rim);
+
+  for (let i = 0; i < 4; i++) {
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8), valveRed);
+    spoke.rotation.z = (i * Math.PI) / 4;
+    wheel.add(spoke);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.05, 10), mats.brassMat);
+  hub.rotation.x = Math.PI * 0.5;
+  wheel.add(hub);
+  g.add(wheel);
+
+  // Лёгкий контейнер света без реального PointLight — основной пул из 3 PointLight в main.js!
+  const light = { color: new THREE.Color(0x9e3b2e), intensity: 1.4, distance: 4.4, pos: new THREE.Vector3(wx, 1.35, wz) };
+
+  return { group: g, wheel, light, valveRed };
+}
+
+export function buildLevel(scene, stage = 1) {
+  ACTIVE_MAP = MAPS[stage] || MAPS[1];
+  const levelGroup = new THREE.Group();
+  scene.add(levelGroup);
+
+  const { wallMat, wallAltMat, wallCleanMat, wallStencilMat } = createWallMaterials();
+  const floorMat = createFloorMaterial();
+  const ceilMat = createCeilingMaterial();
+  const metalMat = createRustMetalMaterial([70, 68, 63]);
+  const darkMetalMat = createRustMetalMaterial([40, 39, 36]);
+  const pipeMat = createRustMetalMaterial([80, 60, 48]);
+  const woodMat = createWoodMaterial();
+  const tableTopMat = createTableTopMaterial();
+  const batteryLabelMat = createBatteryLabelMaterial();
+  const fuseBodyMat = createFuseBodyMaterial();
+  const barrelOliveMat = createBarrelMaterial('olive');
+  const barrelRedMat = createBarrelMaterial('red');
+  const lampHousingMat = createLampHousingMaterial();
+  const elevatorMat = createHazardDoorMaterial();
+  const puddleMat = createPuddleMaterial();
+  const lightConeTex = createLightConeTexture();
+  const lightHaloTex = createLightHaloTexture();
+  const contactShadowTex = createContactShadowTexture();
+  const edgeAOTex = createEdgeAOTexture();
+  const floorGrimeTex = createFloorGrimeTexture();
+  const edgeAOMat = new THREE.MeshBasicMaterial({
+    map: edgeAOTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.92,
+  });
+  const floorGrimeMat = new THREE.MeshBasicMaterial({
+    map: floorGrimeTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.72,
+  });
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.78,
+  });
+
+  const addContactShadow = (wx, wz, sx, sz) => {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), contactShadowMat);
+    s.rotation.x = -Math.PI * 0.5;
+    s.position.set(wx, 0.008, wz);
+    levelGroup.add(s);
+    return s;
+  };
+
+  const rubberMat = new THREE.MeshStandardMaterial({ color: 0x141412, roughness: 0.9, metalness: 0.05 });
+  // Спокойный матовый тёмный металл для тонких элементов (цоколь, каркас столов, клетка ламп, подвесы) — 0 растяжек и мерцания
+  const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x201f1c, roughness: 0.78, metalness: 0.42 });
+  // Чёрная глянцевая ПВХ-изоляция силовых кабелей (не серая палка!)
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0a, roughness: 0.42, metalness: 0.14 });
+  const tapeRedMat = new THREE.MeshStandardMaterial({ color: 0x6e2520, roughness: 0.6 });
+  const tapeYellowMat = new THREE.MeshStandardMaterial({ color: 0x8f7136, roughness: 0.6 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0x66635c, roughness: 0.54, metalness: 0.56, envMapIntensity: 0.22 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0x6f5a34, roughness: 0.54, metalness: 0.56, envMapIntensity: 0.22 });
+
+  const propMats = {
+    metalMat,
+    darkMetalMat,
+    pipeMat,
+    woodMat,
+    tableTopMat,
+    batteryLabelMat,
+    fuseBodyMat,
+    rubberMat,
+    chromeMat,
+    brassMat,
+  };
+
+  const colliders = [];
+  const wallBoxes = [];
+  const physicsSpecs = [];
+  const puddles = [];
+  const lamps = [];
+  const interactables = [];
+  const sensors = [];
+  const patrolTiles = [];
+
+  const wallGeo = new THREE.BoxGeometry(TILE, WALL_H, TILE);
+  const floorGeo = new THREE.PlaneGeometry(TILE, TILE);
+  const ceilGeo = new THREE.PlaneGeometry(TILE, TILE);
+
+  const makeWorldBoxGeo = (w, h, d, tileM = 1.8) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    const uv = g.attributes.uv;
+    // Порядок граней BoxGeometry: +X(d×h), -X(d×h), +Y(w×d), -Y(w×d), +Z(w×h), -Z(w×h)
+    const scales = [
+      [d / tileM, h / tileM],
+      [d / tileM, h / tileM],
+      [w / tileM, d / tileM],
+      [w / tileM, d / tileM],
+      [w / tileM, h / tileM],
+      [w / tileM, h / tileM],
+    ];
+    for (let f = 0; f < 6; f++) {
+      const [su, sv] = scales[f];
+      for (let v = 0; v < 4; v++) {
+        const idx = f * 4 + v;
+        uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+      }
+    }
+    uv.needsUpdate = true;
+    return g;
+  };
+
+  const makeWorldCylGeo = (r, h, segs = 10, tileM = 1.8) => {
+    const g = new THREE.CylinderGeometry(r, r, h, segs);
+    const uv = g.attributes.uv;
+    const su = Math.max(0.5, (2 * Math.PI * r) / tileM);
+    const sv = h / tileM;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    }
+    uv.needsUpdate = true;
+    return g;
+  };
+
+  // Пропорциональный UV-масштаб (1.8–2.4 м на тайл: ни растяжки, ни мелкого повторения!)
+  const ductGeo = makeWorldBoxGeo(TILE, 0.26, 0.42, 2.2);
+  const flangeDuctGeo = makeWorldBoxGeo(0.06, 0.31, 0.48, 1.2);
+  const beamGeo = makeWorldBoxGeo(0.28, 0.22, TILE, 2.4);
+  const bbNSGeo = makeWorldBoxGeo(TILE, 0.22, 0.08, 1.8);
+  const bbEWGeo = makeWorldBoxGeo(0.08, 0.22, TILE, 1.8);
+  const crownNSGeo = makeWorldBoxGeo(TILE, 0.14, 0.11, 2.4);
+  const crownEWGeo = makeWorldBoxGeo(0.11, 0.14, TILE, 2.4);
+  const pilasterGeo = makeWorldBoxGeo(0.24, WALL_H, 0.24, 3.2);
+  const pipeGeo = makeWorldCylGeo(0.065, TILE, 10, 1.6);
+  const riserGeo = makeWorldCylGeo(0.055, WALL_H, 10, 1.6);
+  const conduitGeo = makeWorldCylGeo(0.018, 1.45, 6, 1.2);
+  const flangeGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.08, 10);
+  const elevFrameGeo = makeWorldBoxGeo(0.24, 0.22, 2.42, 1.8);
+
+  const stencilTargets = new Set(['2,0', '6,4', '10,4', '4,8', '10,8']);
+
+  // Списки матриц для InstancedMesh статичных стен, пола и потолка (срезает ~230 draw calls!)
+  const wallBuckets = { mat: [], alt: [], clean: [], stencil: [] };
+  const floorMatrices = [];
+  const ceilMatrices = [];
+  const aoFloorMatrices = [];
+  const aoCeilMatrices = [];
+  const grimeMatrices = [];
+  // Батчинг всей статичной геометрии коридора в InstancedMesh (~450 draw calls -> ~13!)
+  const trimBuckets = {
+    beam: [], duct: [], flangeDuct: [], pipe: [], hanger: [], flange: [],
+    bbNS: [], bbEW: [], crownNS: [], crownEW: [], pilaster: [], cap: [], foot: [],
+  };
+  const hangerGeo = new THREE.BoxGeometry(0.04, 0.42, 0.04);
+  const capGeo = new THREE.BoxGeometry(0.3, 0.14, 0.3);
+  const footGeo = new THREE.BoxGeometry(0.3, 0.24, 0.3);
+  const pushTr = (arr, x, y, z, rz = 0) => {
+    const m = new THREE.Matrix4();
+    if (rz !== 0) {
+      tmpQuat.setFromEuler(new THREE.Euler(0, 0, rz));
+      tmpPos.set(x, y, z);
+      m.compose(tmpPos, tmpQuat, tmpScale);
+    } else {
+      m.makeTranslation(x, y, z);
+    }
+    arr.push(m);
+  };
+  const aoStripW = 0.72;
+  const aoFloorGeo = new THREE.PlaneGeometry(TILE, aoStripW);
+  const aoCeilGeo = new THREE.PlaneGeometry(TILE, 0.56);
+  const grimeGeo = new THREE.PlaneGeometry(1.5, 1.5);
+  const tmpMat = new THREE.Matrix4();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpPos = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3(1, 1, 1);
+
+  // Помощник для матрицы полоски AO вдоль границы стены (side: 'n' | 's' | 'w' | 'e')
+  const pushEdgeAO = (wx, wz, side, isCeil) => {
+    const half = isCeil ? 0.28 : aoStripW * 0.5;
+    const y = isCeil ? WALL_H - 0.007 : 0.007;
+    let ox = 0;
+    let oz = 0;
+    let yaw = 0;
+    // PlaneGeometry в локальных XY: после поворота в XZ (+Y->+Z или -Z) низ (v=0) должен лечь К СТЕНЕ
+    if (side === 'n') { oz = -TILE * 0.5 + half; yaw = 0; }
+    else if (side === 's') { oz = TILE * 0.5 - half; yaw = Math.PI; }
+    else if (side === 'w') { ox = -TILE * 0.5 + half; yaw = Math.PI * 0.5; }
+    else { ox = TILE * 0.5 - half; yaw = -Math.PI * 0.5; }
+    // Для потолка (+PI/2) ось +Y смотрит в +Z, поэтому разворачиваем на PI
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(isCeil ? Math.PI * 0.5 : -Math.PI * 0.5, isCeil ? yaw + Math.PI : yaw, 0, 'YXZ')
+    );
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(wx + ox, y, wz + oz), q, tmpScale);
+    if (isCeil) aoCeilMatrices.push(m);
+    else aoFloorMatrices.push(m);
+  };
+
+  for (let r = 0; r < MAP_ROWS; r++) {
+    for (let c = 0; c < MAP_COLS; c++) {
+      const wx = c * TILE;
+      const wz = r * TILE;
+
+      if (ACTIVE_MAP[r][c] === '#') {
+        const useStencil = stencilTargets.has(`${c},${r}`);
+        const pickVar = (c * 7 + r * 13) % 4;
+        tmpMat.makeTranslation(wx, WALL_H * 0.5, wz);
+        if (useStencil) wallBuckets.stencil.push(tmpMat.clone());
+        else if (pickVar === 0) wallBuckets.mat.push(tmpMat.clone());
+        else if (pickVar === 1) wallBuckets.alt.push(tmpMat.clone());
+        else wallBuckets.clean.push(tmpMat.clone());
+
+        const box = {
+          minX: wx - TILE * 0.5,
+          maxX: wx + TILE * 0.5,
+          minZ: wz - TILE * 0.5,
+          maxZ: wz + TILE * 0.5,
+        };
+        colliders.push(box);
+        wallBoxes.push(box);
+      } else {
+        patrolTiles.push({ c, r });
+
+        tmpQuat.setFromEuler(new THREE.Euler(-Math.PI * 0.5, 0, 0));
+        tmpPos.set(wx, 0, wz);
+        floorMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
+
+        tmpQuat.setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
+        tmpPos.set(wx, WALL_H, wz);
+        ceilMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
+
+        // Потолочные ж/б балки-ригели (разбивают плоский потолок на индустриальные пролёты)
+        if (c % 2 === 1) {
+          pushTr(trimBuckets.beam, wx - TILE * 0.42, WALL_H - 0.11, wz);
+        }
+
+        // Непрерывный оцинкованный короб вентиляции с фланцами вдоль всей северной стены (никаких обрубков!)
+        if (!isWalkable(c, r - 1)) {
+          pushTr(trimBuckets.duct, wx, WALL_H - 0.16, wz - TILE * 0.36);
+          pushTr(trimBuckets.flangeDuct, wx - TILE * 0.47, WALL_H - 0.16, wz - TILE * 0.36);
+
+          if (c % 2 === 0) {
+            const grille = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.03, 0.26), darkTrimMat);
+            grille.position.set(wx, WALL_H - 0.30, wz - TILE * 0.36);
+            levelGroup.add(grille);
+          }
+        }
+
+        // Непрерывные парные магистральные трубы вдоль южной стены (всегда с подвесами, никогда не висят в воздухе!)
+        if (!isWalkable(c, r + 1)) {
+          for (const dy of [-0.22, -0.36]) {
+            pushTr(trimBuckets.pipe, wx, WALL_H + dy, wz + TILE * 0.38, Math.PI * 0.5);
+          }
+          for (const ox of [-TILE * 0.35, TILE * 0.35]) {
+            pushTr(trimBuckets.hanger, wx + ox, WALL_H - 0.21, wz + TILE * 0.38);
+          }
+          pushTr(trimBuckets.flange, wx - TILE * 0.44, WALL_H - 0.22, wz + TILE * 0.38, Math.PI * 0.5);
+        }
+
+        // Вертикальные стояки и настенные распредкоробки в углах (убирают «голые кубы»)
+        if (!isWalkable(c - 1, r) && !isWalkable(c, r - 1)) {
+          const riser = new THREE.Mesh(riserGeo, pipeMat);
+          riser.position.set(wx - TILE * 0.43, WALL_H * 0.5, wz - TILE * 0.43);
+          levelGroup.add(riser);
+          for (const hy of [0.85, 2.25]) {
+            const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 10), darkTrimMat);
+            clamp.position.set(wx - TILE * 0.43, hy, wz - TILE * 0.43);
+            levelGroup.add(clamp);
+          }
+        }
+        if ((c + r) % 3 === 0 && !isWalkable(c, r + 1)) {
+          const jbox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.08), darkTrimMat);
+          jbox.position.set(wx - 0.8, 1.85, wz + TILE * 0.475);
+          levelGroup.add(jbox);
+          const conduit = new THREE.Mesh(conduitGeo, darkTrimMat);
+          conduit.position.set(wx - 0.8, 2.6, wz + TILE * 0.475);
+          levelGroup.add(conduit);
+        }
+
+        // Широкий бетонный цоколь, потолочный карниз и периметральный AO на полу/потолке
+        if (!isWalkable(c, r - 1)) {
+          pushTr(trimBuckets.bbNS, wx, 0.11, wz - TILE * 0.48);
+          pushTr(trimBuckets.crownNS, wx, WALL_H - 0.07, wz - TILE * 0.47);
+          pushEdgeAO(wx, wz, 'n', false);
+          pushEdgeAO(wx, wz, 'n', true);
+        }
+        if (!isWalkable(c, r + 1)) {
+          pushTr(trimBuckets.bbNS, wx, 0.11, wz + TILE * 0.48);
+          pushTr(trimBuckets.crownNS, wx, WALL_H - 0.07, wz + TILE * 0.47);
+          pushEdgeAO(wx, wz, 's', false);
+          pushEdgeAO(wx, wz, 's', true);
+        }
+        if (!isWalkable(c - 1, r)) {
+          pushTr(trimBuckets.bbEW, wx - TILE * 0.48, 0.11, wz);
+          pushTr(trimBuckets.crownEW, wx - TILE * 0.47, WALL_H - 0.07, wz);
+          pushEdgeAO(wx, wz, 'w', false);
+          pushEdgeAO(wx, wz, 'w', true);
+        }
+        if (!isWalkable(c + 1, r)) {
+          pushTr(trimBuckets.bbEW, wx + TILE * 0.48, 0.11, wz);
+          pushTr(trimBuckets.crownEW, wx + TILE * 0.47, WALL_H - 0.07, wz);
+          pushEdgeAO(wx, wz, 'e', false);
+          pushEdgeAO(wx, wz, 'e', true);
+        }
+
+        // Нерегулярные декали сырости/масла/копоти на полу (ломают сетку плитки)
+        if ((c * 11 + r * 7) % 2 === 0) {
+          const hash = ((c * 37 + r * 53) % 100) / 100;
+          const gx = wx + (hash - 0.5) * 1.4;
+          const gz = wz + (((c * 19 + r * 41) % 100) / 100 - 0.5) * 1.4;
+          const gs = 0.65 + hash * 0.85;
+          const gq = new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(-Math.PI * 0.5, hash * Math.PI * 2, 0, 'YXZ')
+          );
+          grimeMatrices.push(
+            new THREE.Matrix4().compose(new THREE.Vector3(gx, 0.005, gz), gq, new THREE.Vector3(gs, gs * (0.75 + hash * 0.4), 1))
+          );
+        }
+
+        // Угловые пилястры/колонны с башмаками и капителями (убивают острые углы 90°)
+        const cornerPairs = [
+          [-1, -1, !isWalkable(c - 1, r) && !isWalkable(c, r - 1)],
+          [1, -1, !isWalkable(c + 1, r) && !isWalkable(c, r - 1)],
+          [-1, 1, !isWalkable(c - 1, r) && !isWalkable(c, r + 1)],
+          [1, 1, !isWalkable(c + 1, r) && !isWalkable(c, r + 1)],
+        ];
+        for (const [sx, sz, hasCorner] of cornerPairs) {
+          if (!hasCorner) continue;
+          const cx = wx + sx * (TILE * 0.465);
+          const cz = wz + sz * (TILE * 0.465);
+          pushTr(trimBuckets.pilaster, cx, WALL_H * 0.5, cz);
+          pushTr(trimBuckets.cap, cx, WALL_H - 0.07, cz);
+          pushTr(trimBuckets.foot, cx, 0.12, cz);
+        }
+
+        // Провода ТОЛЬКО между двумя реальными клеммными коробками с сальниками (не из пустоты!)
+        if ((c + r) % 2 === 1 && !isWalkable(c, r - 1)) {
+          const zWall = wz - TILE * 0.5;
+          const xLeft = wx - 1.15;
+          const xRight = wx + 1.15;
+          const yBox = 2.52;
+
+          // Две распределительные коробки вплотную к стене + латунные сальники входа кабеля
+          for (const bx of [xLeft, xRight]) {
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.09), darkMetalMat);
+            box.position.set(bx, yBox, zWall + 0.045);
+            levelGroup.add(box);
+            const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 8), brassMat);
+            gland.rotation.z = Math.PI * 0.5;
+            gland.position.set(bx + (bx < wx ? 0.1 : -0.1), yBox - 0.02, zWall + 0.065);
+            levelGroup.add(gland);
+          }
+
+          // Чёрный силовой кабель, реально входящий в оба сальника (выс. 2.28м+, не задевает датчики)
+          const sagCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(xLeft + 0.1, yBox - 0.02, zWall + 0.065),
+            new THREE.Vector3(wx - 0.42, yBox - 0.22, zWall + 0.085),
+            new THREE.Vector3(wx + 0.42, yBox - 0.24, zWall + 0.085),
+            new THREE.Vector3(xRight - 0.1, yBox - 0.02, zWall + 0.065),
+          ]);
+          const cable = new THREE.Mesh(new THREE.TubeGeometry(sagCurve, 18, 0.015, 7, false), cableMat);
+          levelGroup.add(cable);
+
+          // Цветовые маркировочные стяжки на кабеле
+          for (const [tVal, tMat] of [[0.28, tapeRedMat], [0.72, tapeYellowMat]]) {
+            const p = sagCurve.getPoint(tVal);
+            const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.036, 8), tMat);
+            tie.rotation.z = Math.PI * 0.5;
+            tie.position.copy(p);
+            levelGroup.add(tie);
+          }
+        }
+
+        // Мелкий 3D-мусор и обломки бетона у стен (реальные выпуклые ConvexPolyhedron-тела!)
+        if ((c * 7 + r * 13) % 3 === 0) {
+          const debrisCount = 2 + ((c + r) % 2);
+          for (let di = 0; di < debrisCount; di++) {
+            const ang = ((c * 17 + r * 29 + di * 11) % 100) / 100 * Math.PI * 2;
+            const rad = 0.85 + ((di * 37 + c) % 10) * 0.05;
+            const dx = wx + Math.cos(ang) * rad;
+            const dz = wz + Math.sin(ang) * rad;
+            const dw = 0.09 + ((di * 13) % 6) * 0.025;
+            const dh = 0.045 + ((di * 19) % 4) * 0.015;
+            const dd = 0.08 + ((di * 11) % 5) * 0.022;
+            const chunk = new THREE.Mesh(
+              new THREE.DodecahedronGeometry(Math.max(dw, dd) * 0.58, 0),
+              di % 3 === 0 ? darkMetalMat : wallMat
+            );
+            chunk.scale.set(1, dh / Math.max(dw, dd), dd / dw);
+            chunk.position.set(dx, dh * 0.55, dz);
+            chunk.rotation.set(di * 0.6, di * 1.3, di * 0.4);
+            levelGroup.add(chunk);
+            physicsSpecs.push({
+              kind: 'debris',
+              mesh: chunk,
+              material: di % 3 === 0 ? 'metal' : 'concrete',
+              mass: di % 3 === 0 ? 1.8 : 1.3,
+            });
+            interactables.push({
+              type: 'debris',
+              label: di % 3 === 0 ? 'Подобрать обломок' : 'Подобрать камень',
+              group: chunk,
+              hitPos: chunk.position.clone(),
+              radius: 0.7,
+              collected: false,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Создаём InstancedMesh для всех стен, пола и потолка (6 draw calls вместо ~240!)
+  const makeInstanced = (geo, mat, matrices, receiveShadow = true) => {
+    if (!matrices.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, matrices.length);
+    for (let i = 0; i < matrices.length; i++) im.setMatrixAt(i, matrices[i]);
+    im.instanceMatrix.needsUpdate = true;
+    im.receiveShadow = receiveShadow;
+    levelGroup.add(im);
+  };
+  makeInstanced(wallGeo, wallMat, wallBuckets.mat, true);
+  makeInstanced(wallGeo, wallAltMat, wallBuckets.alt, true);
+  makeInstanced(wallGeo, wallCleanMat, wallBuckets.clean, true);
+  makeInstanced(wallGeo, wallStencilMat, wallBuckets.stencil, true);
+  makeInstanced(floorGeo, floorMat, floorMatrices, true);
+  makeInstanced(ceilGeo, ceilMat, ceilMatrices, false);
+  makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
+  makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
+  makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
+  makeInstanced(beamGeo, ceilMat, trimBuckets.beam, false);
+  makeInstanced(ductGeo, metalMat, trimBuckets.duct, false);
+  makeInstanced(flangeDuctGeo, darkTrimMat, trimBuckets.flangeDuct, false);
+  makeInstanced(pipeGeo, pipeMat, trimBuckets.pipe, false);
+  makeInstanced(hangerGeo, darkTrimMat, trimBuckets.hanger, false);
+  makeInstanced(flangeGeo, darkTrimMat, trimBuckets.flange, false);
+  makeInstanced(bbNSGeo, darkTrimMat, trimBuckets.bbNS, false);
+  makeInstanced(bbEWGeo, darkTrimMat, trimBuckets.bbEW, false);
+  makeInstanced(crownNSGeo, ceilMat, trimBuckets.crownNS, false);
+  makeInstanced(crownEWGeo, ceilMat, trimBuckets.crownEW, false);
+  makeInstanced(pilasterGeo, wallMat, trimBuckets.pilaster, false);
+  makeInstanced(capGeo, darkTrimMat, trimBuckets.cap, false);
+  makeInstanced(footGeo, darkTrimMat, trimBuckets.foot, false);
+
+  // Лужи на полу
+  const puddleCoords = [
+    [2, 1, 1.05],
+    [5, 2, 1.15],
+    [9, 2, 0.95],
+    [3, 5, 1.1],
+    [6, 5, 1.35],
+    [9, 5, 1.0],
+    [2, 7, 1.2],
+    [7, 8, 1.05],
+    [10, 9, 1.15],
+  ];
+  const puddleGeo = new THREE.PlaneGeometry(2.2, 2.2);
+  for (const [c, r, s] of puddleCoords) {
+    const p = new THREE.Mesh(puddleGeo, puddleMat);
+    p.rotation.x = -Math.PI * 0.5;
+    p.position.set(c * TILE + (c % 2 === 0 ? 0.25 : -0.2), 0.012, r * TILE + (r % 2 === 0 ? -0.2 : 0.25));
+    p.scale.set(s, s * 0.85, 1);
+    p.rotation.z = (c * 1.7 + r * 0.9) % Math.PI;
+    levelGroup.add(p);
+    puddles.push({ x: p.position.x, z: p.position.z, radius: 0.88 * s });
+  }
+
+  const addCeilingLamp = (c, r, colorHex, intensity, distance, flicker = false) => {
+    const wx = c * TILE;
+    const wz = r * TILE;
+    const lampRoot = new THREE.Group();
+    lampRoot.position.set(wx, WALL_H, wz);
+
+    // Потолочная распредкоробка и два металлических подвеса
+    const baseBox = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.2), darkMetalMat);
+    baseBox.position.y = -0.03;
+    lampRoot.add(baseBox);
+
+    for (const sx of [-0.46, 0.46]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6), darkMetalMat);
+      rod.position.set(sx, -0.12, 0);
+      lampRoot.add(rod);
+    }
+
+    // Стальной эмалированный корпус-отражатель с текстурой потёртой эмали, копоти и прорезей
+    const topCap = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.045, 0.3), lampHousingMat);
+    topCap.position.y = -0.22;
+    lampRoot.add(topCap);
+
+    for (const sz of [-0.155, 0.155]) {
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.018), lampHousingMat);
+      skirt.position.set(0, -0.26, sz);
+      skirt.rotation.x = sz < 0 ? 0.32 : -0.32;
+      lampRoot.add(skirt);
+    }
+
+    // Торцевые патроны
+    for (const sx of [-0.62, 0.62]) {
+      const endPlate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.28), darkMetalMat);
+      endPlate.position.set(sx, -0.265, 0);
+      lampRoot.add(endPlate);
+    }
+
+    // Две люминесцентные трубки на кастомном GLSL-шейдере (выгоревшие электроды, пыль, разряд!)
+    const bulbMat = createLampTubeShaderMaterial(colorHex);
+    for (const sz of [-0.068, 0.068]) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.18, 12), bulbMat);
+      tube.rotation.z = Math.PI * 0.5;
+      tube.position.set(0, -0.275, sz);
+      lampRoot.add(tube);
+    }
+
+    // Защитная проволочная клетка/решётка вокруг ламп
+    for (let i = -2; i <= 2; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.31), darkMetalMat);
+      bar.position.set(i * 0.26, -0.322, 0);
+      lampRoot.add(bar);
+    }
+    for (const sz of [-0.11, 0.11]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.01, 0.01), darkMetalMat);
+      rail.position.set(0, -0.322, sz);
+      lampRoot.add(rail);
+    }
+
+    // Подводящий кабель к потолку
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.22, 6), rubberMat);
+    wire.position.set(-0.18, -0.11, 0.05);
+    lampRoot.add(wire);
+
+    // Мягкий ореол свечения (приглушённый, чтобы не забеливал стены)
+    const haloMat = new THREE.SpriteMaterial({
+      map: lightHaloTex,
+      color: colorHex,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.set(0, -0.32, 0);
+    halo.scale.set(2.0, 0.88, 1);
+    lampRoot.add(halo);
+
+    // Едва заметный объёмный конус запылённого света вниз
+    const coneMat = new THREE.MeshBasicMaterial({
+      map: lightConeTex,
+      color: colorHex,
+      transparent: true,
+      opacity: 0.11,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 1.55, 2.75, 16, 1, true), coneMat);
+    cone.position.set(0, -1.68, 0);
+    lampRoot.add(cone);
+
+    levelGroup.add(lampRoot);
+
+    const light = {
+      color: new THREE.Color(colorHex),
+      intensity,
+      distance,
+    };
+
+    lamps.push({
+      pos: new THREE.Vector3(wx, WALL_H - 0.52, wz),
+      light,
+      bulbMat,
+      haloMat,
+      coneMat,
+      baseColor: new THREE.Color(colorHex),
+      offColor: new THREE.Color(0x161614),
+      flicker,
+      phase: Math.random() * 100,
+      baseIntensity: intensity,
+      isOn: true,
+    });
+  };
+
+  addCeilingLamp(1, 1, 0x8f2e26, 2.5, 11, false);
+  addCeilingLamp(6, 1, 0x949186, 2.6, 12, true);
+  addCeilingLamp(11, 1, 0x84897e, 2.2, 10, true);
+  addCeilingLamp(2, 5, 0x8d897c, 2.3, 11, true);
+  addCeilingLamp(6, 5, 0x989382, 2.8, 12, true);
+  addCeilingLamp(10, 5, 0x83887d, 2.1, 10, false);
+  addCeilingLamp(1, 9, 0x868276, 2.1, 10, true);
+  addCeilingLamp(6, 9, 0x8d897c, 2.4, 11, false);
+  addCeilingLamp(11, 9, 0x8f2e26, 2.7, 11, false);
+
+  const addBoxProp = (wx, wz, w, h, d, mat, withCollider = true) => {
+    const mesh = new THREE.Mesh(makeWorldBoxGeo(w, h, d, 1.4), mat);
+    mesh.position.set(wx, h * 0.5, wz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    levelGroup.add(mesh);
+    if (withCollider) {
+      colliders.push({
+        minX: wx - w * 0.5,
+        maxX: wx + w * 0.5,
+        minZ: wz - d * 0.5,
+        maxZ: wz + d * 0.5,
+      });
+    }
+    return mesh;
+  };
+
+  const addBarrel = (wx, wz, variant = 'olive') => {
+    const barrelGroup = new THREE.Group();
+    barrelGroup.position.set(wx, 0.47, wz);
+
+    const bodyMat = variant === 'red' ? barrelRedMat : barrelOliveMat;
+
+    // 36-гранный гладкий цилиндр (ноль рубленых углов!)
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.305, 0.305, 0.92, 36), bodyMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    barrelGroup.add(mesh);
+
+    // Верхний и нижний вальцованные бортики
+    for (const sy of [-1, 1]) {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.302, 0.016, 12, 36), darkMetalMat);
+      rim.rotation.x = Math.PI * 0.5;
+      rim.position.y = sy * 0.456;
+      barrelGroup.add(rim);
+    }
+
+    // Два выштампованных обруча жёсткости
+    for (const hy of [-0.16, 0.16]) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.307, 0.015, 10, 36), bodyMat);
+      rib.rotation.x = Math.PI * 0.5;
+      rib.position.y = hy;
+      barrelGroup.add(rib);
+    }
+
+    // Утопленная верхняя крышка с ободком
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.288, 0.288, 0.012, 36), darkMetalMat);
+    lid.position.y = 0.448;
+    barrelGroup.add(lid);
+
+    // Две заливные пробки (2" и 3/4") с резьбовыми кольцами и шестигранниками
+    for (const [bx, bz, br] of [[0.14, 0.08, 0.036], [-0.15, -0.07, 0.02]]) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(br * 1.25, br * 1.35, 0.02, 16), metalMat);
+      collar.position.set(bx, 0.458, bz);
+      barrelGroup.add(collar);
+      const plug = new THREE.Mesh(new THREE.CylinderGeometry(br, br, 0.022, 6), brassMat);
+      plug.position.set(bx, 0.468, bz);
+      barrelGroup.add(plug);
+    }
+
+    levelGroup.add(barrelGroup);
+    const shadow = addContactShadow(wx, wz, 0.96, 0.96);
+
+    physicsSpecs.push({
+      kind: 'barrel',
+      mesh: barrelGroup,
+      shadow,
+      radius: 0.318,
+      height: 0.94,
+      material: 'metal',
+      mass: 16,
+    });
+  };
+
+  // Проработанный деревянный ящик с внешней рамой из реек, укосинами и металлическими уголками
+  const addCrate = (wx, wz, baseY, w, h, d, rotY = 0, withCollider = true) => {
+    const g = new THREE.Group();
+    g.position.set(wx, baseY + h * 0.5, wz);
+    g.rotation.y = rotY;
+
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 0.05, h - 0.05, d - 0.05), woodMat);
+    inner.castShadow = true;
+    inner.receiveShadow = true;
+    g.add(inner);
+
+    const railT = 0.048;
+    const railW = 0.068;
+
+    // 4 вертикальных угловых бруска
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(railW, h, railW), woodMat);
+        post.position.set(sx * (w * 0.5 - railW * 0.45), 0, sz * (d * 0.5 - railW * 0.45));
+        post.castShadow = true;
+        g.add(post);
+
+        // Металлические уголки сверху и снизу
+        for (const sy of [-1, 1]) {
+          const corner = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.082, 0.082), darkMetalMat);
+          corner.position.set(sx * (w * 0.5 - 0.036), sy * (h * 0.5 - 0.036), sz * (d * 0.5 - 0.036));
+          g.add(corner);
+        }
+      }
+    }
+
+    // Верхние и нижние горизонтальные планки по периметру
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const barX = new THREE.Mesh(new THREE.BoxGeometry(w, railW, railT), woodMat);
+        barX.position.set(0, sy * (h * 0.5 - railW * 0.45), sz * (d * 0.5 - railT * 0.45));
+        g.add(barX);
+      }
+      for (const sx of [-1, 1]) {
+        const barZ = new THREE.Mesh(new THREE.BoxGeometry(railT, railW, d), woodMat);
+        barZ.position.set(sx * (w * 0.5 - railT * 0.45), sy * (h * 0.5 - railW * 0.45), 0);
+        g.add(barZ);
+      }
+    }
+
+    // Диагональные укосины на передней и задней стенках
+    const diagLen = Math.hypot(w - railW * 1.4, h - railW * 1.4);
+    const diagAng = Math.atan2(h - railW * 1.4, w - railW * 1.4);
+    for (const sz of [-1, 1]) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.056, 0.026), woodMat);
+      brace.position.set(0, 0, sz * (d * 0.5 - 0.022));
+      brace.rotation.z = sz > 0 ? diagAng : -diagAng;
+      g.add(brace);
+    }
+
+    levelGroup.add(g);
+    const shadow = baseY === 0 ? addContactShadow(wx, wz, w * 1.48, d * 1.48) : null;
+    // Динамическая физика ящика (точный Box-хитбокс с вращением и звуком удара/скольжения)
+    physicsSpecs.push({
+      kind: 'crate',
+      mesh: g,
+      shadow,
+      w,
+      h,
+      d,
+      material: 'wood',
+      mass: baseY > 0 ? 7 : 28,
+    });
+    return g;
+  };
+
+  addCrate(3 * TILE + 1.1, 1 * TILE - 1.1, 0, 0.9, 0.9, 0.9, 0.04, true);
+  addCrate(3 * TILE + 1.08, 1 * TILE - 1.12, 0.9, 0.72, 0.72, 0.72, -0.14, false);
+  addBarrel(1 * TILE - 1.25, 2 * TILE + 0.9, 'olive');
+  addBarrel(1 * TILE - 0.62, 2 * TILE + 1.22, 'red');
+
+  addCrate(7 * TILE + 1.2, 1 * TILE - 1.1, 0, 1.0, 0.85, 0.8, -0.06, true);
+  addBoxProp(9 * TILE - 1.25, 1 * TILE - 0.9, 0.65, 2.2, 1.4, metalMat);
+  addBarrel(11 * TILE + 1.25, 2 * TILE + 0.7, 'red');
+
+  addCrate(1 * TILE - 1.2, 7 * TILE + 1.1, 0, 0.85, 0.85, 0.85, 0.08, true);
+  addBarrel(3 * TILE + 1.2, 7 * TILE - 1.1, 'olive');
+  addCrate(5 * TILE + 1.25, 9 * TILE + 1.1, 0, 0.85, 0.78, 1.18, 0.03, true);
+  addBarrel(7 * TILE + 1.15, 9 * TILE + 1.2, 'red');
+
+  // Акустические датчики аварийной изоляции на стенах (БЕЗ PointLight — только emissive диод!)
+  const addAcousticSensor = (c, r, side = 'north') => {
+    const wx = c * TILE;
+    const wz = r * TILE;
+    const g = new THREE.Group();
+    if (side === 'north') { g.position.set(wx, 2.05, wz - TILE * 0.5 + 0.04); }
+    else if (side === 'south') { g.position.set(wx, 2.05, wz + TILE * 0.5 - 0.04); g.rotation.y = Math.PI; }
+    else if (side === 'west') { g.position.set(wx - TILE * 0.5 + 0.04, 2.05, wz); g.rotation.y = Math.PI * 0.5; }
+    else { g.position.set(wx + TILE * 0.5 - 0.04, 2.05, wz); g.rotation.y = -Math.PI * 0.5; }
+
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.08), darkMetalMat);
+    g.add(box);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.04, 12), rubberMat);
+    lens.rotation.x = Math.PI * 0.5;
+    lens.position.set(-0.045, 0, 0.045);
+    g.add(lens);
+
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0x4f7848 });
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 0.02), ledMat);
+    led.position.set(0.06, 0.02, 0.042);
+    g.add(led);
+
+    levelGroup.add(g);
+    sensors.push({
+      pos: g.position.clone(),
+      ledMat,
+      cooldown: 0,
+      alertTimer: 0,
+    });
+  };
+
+  if (stage === 1) {
+    addAcousticSensor(5, 1, 'north');
+    addAcousticSensor(6, 5, 'north');
+    addAcousticSensor(7, 9, 'south');
+  } else {
+    addAcousticSensor(5, 1, 'north');
+    addAcousticSensor(6, 7, 'north');
+    addAcousticSensor(7, 9, 'south');
+  }
+
+  // Дверь лифта (Глава 1) или гермозатвор выхода (Глава 2)
+  const elevX = 11 * TILE + TILE * 0.49;
+  const elevZ = 9 * TILE;
+  const elevatorDoor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.65, 2.15), elevatorMat);
+  elevatorDoor.position.set(elevX, 1.325, elevZ);
+  levelGroup.add(elevatorDoor);
+
+  // Полоса холодного рассветного света за гермозатвором на 2-м уровне
+  if (stage === 2) {
+    const daylight = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 2.65),
+      new THREE.MeshBasicMaterial({ color: 0x8e989c })
+    );
+    daylight.rotation.y = -Math.PI * 0.5;
+    daylight.position.set(elevX + 0.06, 1.325, elevZ);
+    levelGroup.add(daylight);
+  }
+
+  const elevFrameTop = new THREE.Mesh(elevFrameGeo, darkTrimMat);
+  elevFrameTop.position.set(elevX - 0.03, 2.76, elevZ);
+  levelGroup.add(elevFrameTop);
+
+  const elevIndicatorMat = new THREE.MeshBasicMaterial({ color: 0x8f2d2a });
+  const elevIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.45), elevIndicatorMat);
+  elevIndicator.position.set(elevX - 0.08, 2.98, elevZ);
+  levelGroup.add(elevIndicator);
+
+  const elevatorTarget = {
+    type: 'elevator',
+    label: stage === 1 ? 'Лифт закрыт' : 'Шлюз заблокирован',
+    mesh: elevatorDoor,
+    open: false,
+    openProgress: 0,
+    baseY: 1.325,
+    hitPos: new THREE.Vector3(elevX - 0.2, 1.4, elevZ),
+    radius: 1.45,
+  };
+  interactables.push(elevatorTarget);
+
+  let panelTarget = null;
+  const valves = [];
+
+  const createNotePickup = (c, r, noteId, onExistingTable = false, rotY = 0, oxOff = 0, ozOff = 0) => {
+    const wx = c * TILE + oxOff;
+    const wz = r * TILE + ozOff;
+    let y = 0.82;
+    let ox = wx;
+    let oz = wz;
+    if (!onExistingTable) {
+      const tbl = createSmallTable(wx, wz, propMats, rotY, 0.74, 0.66, 0.48);
+      levelGroup.add(tbl.group);
+      colliders.push({ minX: wx - 0.33, maxX: wx + 0.33, minZ: wz - 0.24, maxZ: wz + 0.24 });
+      y = tbl.topY + 0.006;
+    } else {
+      y = 0.834;
+      ox = wx + 0.22;
+      oz = wz - 0.12;
+    }
+    const mesh = createNoteMesh(ox, oz, y, rotY + 0.15);
+    levelGroup.add(mesh);
+    interactables.push({
+      type: 'note',
+      noteId,
+      label: 'Прочитать журнал',
+      group: mesh,
+      hitPos: new THREE.Vector3(ox, y + 0.04, oz),
+      radius: 0.9,
+      collected: false,
+    });
+  };
+
+  const createBatteryPickup = (c, r, id, rotY = 0, oxOff = 0, ozOff = 0) => {
+    const wx = c * TILE + oxOff;
+    const wz = r * TILE + ozOff;
+    const table = createSmallTable(wx, wz, propMats, rotY, 0.72, 0.68, 0.48);
+    levelGroup.add(table.group);
+    addContactShadow(wx, wz, 1.02, 0.78);
+    physicsSpecs.push({ kind: 'table', mesh: table.group, w: 0.68, h: 0.72, d: 0.48, material: 'metal' });
+    colliders.push({ minX: wx - 0.34, maxX: wx + 0.34, minZ: wz - 0.24, maxZ: wz + 0.24 });
+
+    const bat = createDetailedBattery(propMats);
+    bat.group.rotation.order = 'YXZ';
+    bat.group.rotation.z = Math.PI * 0.5;
+    bat.group.rotation.y = 0.42;
+    bat.group.position.set(wx - 0.04, table.topY + 0.045, wz + 0.02);
+    levelGroup.add(bat.group);
+
+    // Бесплатный мягкий Sprite-ореол вместо тяжёлого PointLight
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: lightHaloTex,
+      color: bat.haloColor,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    halo.position.set(wx - 0.04, table.topY + 0.14, wz + 0.02);
+    halo.scale.set(0.62, 0.42, 1);
+    levelGroup.add(halo);
+
+    const scrapCap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 12), darkMetalMat);
+    scrapCap.position.set(wx + 0.16, table.topY + 0.011, wz - 0.08);
+    levelGroup.add(scrapCap);
+
+    interactables.push({
+      type: 'battery',
+      id,
+      label: 'Батарейка для фонаря',
+      group: bat.group,
+      halo,
+      hitPos: new THREE.Vector3(wx, table.topY + 0.08, wz),
+      radius: 0.85,
+      collected: false,
+    });
+  };
+
+  if (stage === 1) {
+    // Главный щиток питания на южной стене (11, 9)
+    const panelX = 11 * TILE;
+    const panelZ = 9 * TILE + TILE * 0.47;
+    const panelGroup = new THREE.Group();
+    panelGroup.position.set(panelX, 1.42, panelZ);
+
+    const panelBody = new THREE.Mesh(makeWorldBoxGeo(0.95, 1.05, 0.18, 1.1), metalMat);
+    panelGroup.add(panelBody);
+
+    const slotMeshes = [];
+    for (let i = 0; i < 3; i++) {
+      const slotMat = new THREE.MeshStandardMaterial({
+        color: 0x1a1917,
+        emissive: 0x8f2d2a,
+        emissiveIntensity: 0.9,
+        roughness: 0.4,
+      });
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.08), slotMat);
+      slot.position.set((i - 1) * 0.26, 0.04, -0.09);
+      panelGroup.add(slot);
+      slotMeshes.push(slotMat);
+    }
+    const panelLight = {
+      color: new THREE.Color(0x8f2d2a),
+      intensity: 1.4,
+      distance: 4.5,
+      pos: new THREE.Vector3(panelX, 1.57, panelZ - 0.55),
+    };
+    levelGroup.add(panelGroup);
+
+    panelTarget = {
+      type: 'panel',
+      label: 'Щиток',
+      mesh: panelBody,
+      installed: 0,
+      slotMeshes,
+      panelLight,
+      hitPos: new THREE.Vector3(panelX, 1.42, panelZ - 0.18),
+      radius: 1.1,
+    };
+    interactables.push(panelTarget);
+
+    const createFusePickup = (c, r, id, rotY = 0, oxOff = 0, ozOff = 0) => {
+      const wx = c * TILE + oxOff;
+      const wz = r * TILE + ozOff;
+      const table = createSmallTable(wx, wz, propMats, rotY, 0.82, 0.84, 0.56);
+      levelGroup.add(table.group);
+      addContactShadow(wx, wz, 1.24, 0.92);
+      physicsSpecs.push({ kind: 'table', mesh: table.group, w: 0.84, h: 0.82, d: 0.56, material: 'metal' });
+      colliders.push({ minX: wx - 0.42, maxX: wx + 0.42, minZ: wz - 0.28, maxZ: wz + 0.28 });
+
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 0.28), rubberMat);
+      pad.position.set(wx, table.topY + 0.006, wz);
+      pad.rotation.y = rotY;
+      levelGroup.add(pad);
+
+      const fuse = createDetailedFuse(propMats);
+      fuse.group.position.set(wx, table.topY + 0.068, wz);
+      fuse.group.rotation.y = rotY + 0.08;
+      levelGroup.add(fuse.group);
+
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: lightHaloTex,
+        color: fuse.haloColor,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }));
+      halo.position.set(wx, table.topY + 0.18, wz);
+      halo.scale.set(0.75, 0.48, 1);
+      levelGroup.add(halo);
+
+      interactables.push({
+        type: 'fuse',
+        id,
+        label: 'Предохранитель для щитка',
+        group: fuse.group,
+        halo,
+        hitPos: new THREE.Vector3(wx, table.topY + 0.09, wz),
+        radius: 0.9,
+        collected: false,
+      });
+    };
+
+    // ВСЕ столики прижаты к стенам — ни один не стоит поперёк прохода!
+    createFusePickup(11, 1, 'f1', 0, 0, -1.18);
+    createFusePickup(1, 9, 'f2', Math.PI, 0, 1.18);
+    createFusePickup(6, 5, 'f3', 0, 0, -1.18);
+
+    createBatteryPickup(6, 1, 'b1', 0, 0, -1.18);
+    createBatteryPickup(1, 5, 'b2', Math.PI * 0.5, -1.18, 0);
+
+    // 2 сюжетные записки в Главе 1 (лежат на тех же пристеночных столиках)
+    createNotePickup(11, 1, 'n1', true, 0, 0, -1.18);
+    createNotePickup(1, 9, 'n2', true, Math.PI, 0, 1.18);
+  } else {
+    // Глава 2: 2 запорных вентиля сброса давления + 1 финальная записка + 2 батарейки
+    const valveCoords = [
+      [11, 1, 'v1', Math.PI],
+      [1, 9, 'v2', 0],
+    ];
+    for (const [c, r, id, rotY] of valveCoords) {
+      const wx = c * TILE;
+      const wz = r * TILE;
+      const v = createValveAssembly(wx, wz, propMats);
+      v.group.rotation.y = rotY;
+      levelGroup.add(v.group);
+      colliders.push({ minX: wx - 0.28, maxX: wx + 0.28, minZ: wz - 0.28, maxZ: wz + 0.28 });
+
+      const target = {
+        type: 'valve',
+        id,
+        label: 'Сбросить давление',
+        wheel: v.wheel,
+        light: v.light,
+        valveRed: v.valveRed,
+        turned: false,
+        turnProgress: 0,
+        hitPos: new THREE.Vector3(wx, 1.32, wz),
+        radius: 1.15,
+      };
+      valves.push(target);
+      interactables.push(target);
+    }
+
+    createBatteryPickup(6, 4, 'b3', 0, 0, -1.05);
+    createBatteryPickup(6, 9, 'b4', Math.PI, 0, 1.18);
+    createNotePickup(9, 9, 'n3', false, Math.PI, 0, 1.18);
+  }
+
+  return {
+    stage,
+    levelGroup,
+    colliders,
+    wallBoxes,
+    physicsSpecs,
+    puddles,
+    lamps,
+    sensors,
+    interactables,
+    patrolTiles,
+    elevatorTarget,
+    elevIndicatorMat,
+    elevatorLamp: lamps[lamps.length - 1],
+    panelTarget,
+    valves,
+    spawnPlayer: { x: 1 * TILE, z: 1 * TILE, yaw: -Math.PI * 0.5 },
+    spawnEntity: stage === 1
+      ? { x: 10 * TILE, z: 5 * TILE }
+      : { x: 10 * TILE, z: 3 * TILE },
+  };
+}

@@ -1,0 +1,2200 @@
+import * as THREE from 'three';
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeNoise2D(size, seed) {
+  const rand = mulberry32(seed);
+  const mask = size - 1;
+  const grid = new Float32Array(size * size);
+  for (let i = 0; i < grid.length; i++) grid[i] = rand();
+
+  return (u, v, octaves = 5, baseFreq = 4) => {
+    let sum = 0;
+    let amp = 0.5;
+    let norm = 0;
+    let freq = baseFreq;
+    for (let o = 0; o < octaves; o++) {
+      let fx = u * freq;
+      let fy = v * freq;
+      fx -= Math.floor(fx / size) * size;
+      fy -= Math.floor(fy / size) * size;
+      const xi = fx | 0;
+      const yi = fy | 0;
+      const tx = fx - xi;
+      const ty = fy - yi;
+      const sx = tx * tx * (3 - 2 * tx);
+      const sy = ty * ty * (3 - 2 * ty);
+      const x0 = xi & mask;
+      const y0 = (yi & mask) * size;
+      const x1 = (xi + 1) & mask;
+      const y1 = ((yi + 1) & mask) * size;
+      const a = grid[y0 + x0];
+      const b = grid[y0 + x1];
+      const c = grid[y1 + x0];
+      const d = grid[y1 + x1];
+      sum += ((a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy) * amp;
+      norm += amp;
+      amp *= 0.5;
+      freq *= 2;
+    }
+    return sum / norm;
+  };
+}
+
+// Быстрый расчёт fBm-буфера 256x256 с билинейным сэмплингом для мгновенных 1024x1024 текстур
+function buildFbmField(fieldSize, noiseFn, octaves = 5, baseFreq = 4, uScale = 1, vScale = 1, uOff = 0, vOff = 0) {
+  const field = new Float32Array(fieldSize * fieldSize);
+  const inv = 1 / fieldSize;
+  for (let y = 0; y < fieldSize; y++) {
+    const v = y * inv * vScale + vOff;
+    const row = y * fieldSize;
+    for (let x = 0; x < fieldSize; x++) {
+      field[row + x] = noiseFn(x * inv * uScale + uOff, v, octaves, baseFreq);
+    }
+  }
+  return field;
+}
+
+function configureTexture(canvas, isColor = true, repeatX = 1, repeatY = 1) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Быстрая генерация Normal Map (фильтр Собеля) с прямым доступом к строкам массива
+function buildNormalCanvas(heightCanvas, strength = 2.6) {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const srcCtx = heightCanvas.getContext('2d');
+  const src = srcCtx.getImageData(0, 0, w, h).data;
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = w;
+  outCanvas.height = h;
+  const outCtx = outCanvas.getContext('2d');
+  const outImg = outCtx.createImageData(w, h);
+  const dst = outImg.data;
+  const scale = strength / 255;
+
+  for (let y = 0; y < h; y++) {
+    const ym = (y === 0 ? h - 1 : y - 1) * w;
+    const yc = y * w;
+    const yp = (y === h - 1 ? 0 : y + 1) * w;
+
+    for (let x = 0; x < w; x++) {
+      const xm = x === 0 ? w - 1 : x - 1;
+      const xp = x === w - 1 ? 0 : x + 1;
+
+      const tl = src[(ym + xm) << 2];
+      const t = src[(ym + x) << 2];
+      const tr = src[(ym + xp) << 2];
+      const l = src[(yc + xm) << 2];
+      const r = src[(yc + xp) << 2];
+      const bl = src[(yp + xm) << 2];
+      const b = src[(yp + x) << 2];
+      const br = src[(yp + xp) << 2];
+
+      let nx = -((tr + 2 * r + br) - (tl + 2 * l + bl)) * scale;
+      let ny = ((bl + 2 * b + br) - (tl + 2 * t + tr)) * scale;
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + 1.0);
+      nx *= invLen;
+      ny *= invLen;
+
+      const idx = (yc + x) << 2;
+      dst[idx] = (nx * 127.5 + 127.5) | 0;
+      dst[idx + 1] = (ny * 127.5 + 127.5) | 0;
+      dst[idx + 2] = (invLen * 127.5 + 127.5) | 0;
+      dst[idx + 3] = 255;
+    }
+  }
+  outCtx.putImageData(outImg, 0, 0);
+  return outCanvas;
+}
+
+// Реалистичные редкие трещины со сколом, пыльным краем и плавным затуханием к волосяному кончику
+function drawBranchingCracks(actx, hctx, w, h, rand, count, maxAlpha = 0.55) {
+  const drawCrack = (x0, y0, angle0, maxLen, startWidth, alpha, depth) => {
+    const stepLen = 2.6;
+    const steps = Math.max(8, Math.floor(maxLen / stepLen));
+    const pts = [];
+    let x = x0;
+    let y = y0;
+    let angle = angle0;
+    let drift = (rand() - 0.5) * 0.08;
+
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      pts.push({ x, y, w: Math.max(0.25, startWidth * Math.pow(1 - t, 1.35)), t });
+      // Естественное ломаное блуждание бетона с редкими угловыми изломами
+      drift += (rand() - 0.5) * 0.05;
+      drift *= 0.92;
+      const kink = rand() < 0.045 ? (rand() - 0.5) * 0.72 : (rand() - 0.5) * 0.22;
+      angle += drift + kink;
+      x += Math.cos(angle) * (stepLen * (0.75 + rand() * 0.55));
+      y += Math.sin(angle) * (stepLen * (0.75 + rand() * 0.55));
+
+      if (depth === 0 && t > 0.16 && t < 0.72 && rand() < 0.018) {
+        drawCrack(
+          x,
+          y,
+          angle + (rand() < 0.5 ? 1 : -1) * (0.35 + rand() * 0.55),
+          maxLen * (0.25 + rand() * 0.3),
+          Math.max(0.45, startWidth * (1 - t) * 0.72),
+          alpha * 0.78,
+          1
+        );
+      }
+    }
+
+    // 1. Убрана белая фаска (под светом выглядела как нитка) — мягкий затемнённый скол вокруг щели
+    actx.save();
+    actx.lineCap = 'round';
+    actx.lineJoin = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const fade = Math.sin((1 - p0.t) * Math.PI * 0.5);
+      actx.strokeStyle = `rgba(18, 17, 15, ${(0.22 * fade).toFixed(3)})`;
+      actx.lineWidth = p0.w * 2.2 + 0.6;
+      actx.beginPath();
+      actx.moveTo(p0.x, p0.y);
+      actx.lineTo(p1.x, p1.y);
+      actx.stroke();
+    }
+    actx.restore();
+
+    // 2. Тёмная пыльная расщелина (глубина меняется по длине, не глухой чёрный фломастер)
+    actx.save();
+    actx.lineCap = 'round';
+    actx.lineJoin = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const fade = Math.pow(1 - p0.t, 0.7);
+      const jitterA = 0.65 + 0.35 * Math.sin(i * 0.7 + depth * 3);
+      actx.strokeStyle = `rgba(26, 24, 20, ${(alpha * fade * jitterA).toFixed(3)})`;
+      actx.lineWidth = p0.w;
+      actx.beginPath();
+      actx.moveTo(p0.x, p0.y);
+      actx.lineTo(p1.x, p1.y);
+      actx.stroke();
+    }
+    actx.restore();
+
+    // 3. Карта высот: мягкий сколотый борт + узкая щель внутри (без белой «нитки» под светом)
+    hctx.save();
+    hctx.lineCap = 'round';
+    hctx.lineJoin = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const fade = 1 - p0.t;
+      hctx.strokeStyle = `rgba(18, 18, 18, ${(0.72 * fade).toFixed(3)})`;
+      hctx.lineWidth = Math.max(0.5, p0.w * 1.05);
+      hctx.beginPath();
+      hctx.moveTo(p0.x, p0.y);
+      hctx.lineTo(p1.x, p1.y);
+      hctx.stroke();
+    }
+    hctx.restore();
+  };
+
+  for (let i = 0; i < count; i++) {
+    // Начинаем трещины естественно от швов, краёв или углов плиты
+    const edge = i % 3;
+    const x0 = edge === 0 ? (rand() < 0.5 ? 512 : 8) : rand() * w;
+    const y0 = edge === 1 ? (rand() < 0.5 ? 512 : 8) : rand() * h * 0.85;
+    const baseAngle = edge === 0 ? (x0 < w * 0.5 ? 0 : Math.PI) + (rand() - 0.5) * 1.1 : Math.PI * 0.5 + (rand() - 0.5) * 1.2;
+    drawCrack(x0, y0, baseAngle, 120 + rand() * 210, 1.35 + rand() * 1.25, 0.36 + rand() * maxAlpha, 0);
+  }
+}
+
+function drawStains(ctx, w, h, rand, count, r, g, b, maxAlpha, verticalBias = 1) {
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const rx = 18 + rand() * (w * 0.12);
+    const ry = (24 + rand() * (h * 0.2)) * verticalBias;
+    const maxR = Math.max(rx, ry);
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, maxR);
+    grad.addColorStop(0, `rgba(${r},${g},${b},${(0.14 + rand() * maxAlpha).toFixed(3)})`);
+    grad.addColorStop(0.58, `rgba(${r},${g},${b},${(rand() * maxAlpha * 0.42).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = grad;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rx / maxR, ry / maxR);
+    ctx.beginPath();
+    ctx.arc(0, 0, maxR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Быстрая билинейная выборка из предрасчитанного поля шума (без ступенек 4x4!)
+function sampleFieldBilinear(field, fieldSize, fx, fy) {
+  const x0 = fx | 0;
+  const y0 = fy | 0;
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const mask = fieldSize - 1;
+  const x1 = (x0 + 1) & mask;
+  const y1 = ((y0 + 1) & mask) * fieldSize;
+  const row0 = (y0 & mask) * fieldSize;
+  const a = field[row0 + (x0 & mask)];
+  const b = field[row0 + x1];
+  const c = field[y1 + (x0 & mask)];
+  const d = field[y1 + x1];
+  return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty;
+}
+
+const _texCache = new Map();
+function cached(key, factory) {
+  if (!_texCache.has(key)) _texCache.set(key, factory());
+  return _texCache.get(key);
+}
+
+export function createWallMaterials() {
+  return cached('walls', _createWallMaterials);
+}
+
+function _createWallMaterials() {
+  const size = 1024;
+  const rand = mulberry32(4041);
+  const fbm = makeNoise2D(128, 1337);
+  const fbmFine = makeNoise2D(128, 9913);
+  const fbmPeel = makeNoise2D(64, 3307);
+
+  // Предрасчитанные поля шума 256x256 (в ~16 раз быстрее при сохранении резкости 1024x1024!)
+  const fField = buildFbmField(256, fbm, 5, 4);
+  const ffField = buildFbmField(256, fbmFine, 4, 16);
+  const pField = buildFbmField(256, fbmPeel, 4, 5, 1, 1, 0.17, 0.09);
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const isPaint = v > 0.565;
+    const isStripe = v > 0.548 && v <= 0.565;
+    const isBase = v > 0.92;
+    const fy = y * 0.25;
+
+    for (let x = 0; x < size; x++) {
+      const fx = x * 0.25;
+      const n = sampleFieldBilinear(fField, 256, fx, fy);
+      const nf = sampleFieldBilinear(ffField, 256, fx, fy);
+      const pVal = sampleFieldBilinear(pField, 256, fx, fy);
+      const grain = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+      const micro = (grain - Math.floor(grain)) * 2 - 1;
+      const idx = (y * size + x) * 4;
+
+      // Старый грязный сырой бетон (приглушённый, без «белых» и «жёлтых» пересветов!)
+      const smudge = 0.72 + 0.36 * n;
+      let cr = (44 + n * 24 + nf * 14 + micro * 4) * smudge;
+      let cg = (44 + n * 23 + nf * 13 + micro * 4) * smudge;
+      let cb = (41 + n * 20 + nf * 11 + micro * 3) * smudge;
+      let hv = 132 + n * 72 + nf * 36 + micro * 10;
+      let rv = 218 + n * 24 - nf * 14;
+
+      // Разделительная потёртая полоса
+      if (isStripe) {
+        if (pVal > 0.32) {
+          cr = 30 + nf * 12 + micro * 3;
+          cg = 29 + nf * 11 + micro * 3;
+          cb = 26 + nf * 10 + micro * 2;
+          hv = 158 + nf * 22;
+          rv = 165 + nf * 34;
+        }
+      } else if (isPaint && !isBase) {
+        const peelMask = pVal;
+        const edgeBand = peelMask >= 0.34 && peelMask < 0.375;
+        const peeled = peelMask < 0.34 || (v > 0.85 && n < 0.56);
+        if (!peeled) {
+          // Глухая выцветшая серо-болотная масляная краска с пятнами копоти
+          cr = (36 + n * 18 + nf * 10 + micro * 3) * smudge;
+          cg = (42 + n * 19 + nf * 11 + micro * 3) * smudge;
+          cb = (36 + n * 15 + nf * 9 + micro * 2) * smudge;
+          hv = 178 + nf * 22 + micro * 4;
+          rv = 128 + n * 48 + (peelMask < 0.42 ? 32 : 0);
+          if (edgeBand) {
+            cr += 13; cg += 12; cb += 10;
+            hv += 26;
+          }
+        } else {
+          // Тёмный влажный бетон под облезлой краской
+          cr *= 0.68;
+          cg *= 0.68;
+          cb *= 0.7;
+          hv = 90 + nf * 42 + micro * 12;
+          rv = 238;
+        }
+      } else if (isBase) {
+        cr *= 0.55; cg *= 0.54; cb *= 0.52;
+        rv = 232;
+      }
+
+      // Более глубокое неравномерное старение к полу (сырость) и к потолку (копоть)
+      const topAO = Math.min(1, v / 0.2);
+      const botAO = Math.min(1, (1 - v) / 0.24);
+      const grime = 0.42 + 0.58 * Math.min(topAO, botAO);
+      cr *= grime; cg *= grime; cb *= grime;
+
+      // Швы бетонных панелей и скошенные фаски
+      const seamDist = Math.min(x % 512, 512 - (x % 512));
+      const hSeamDist = Math.min(y % 512, 512 - (y % 512));
+      if (seamDist < 6 || (v < 0.55 && hSeamDist < 4)) {
+        const k = Math.min(seamDist / 6, hSeamDist / 4);
+        const dark = 0.42 + 0.58 * k;
+        cr *= dark; cg *= dark; cb *= dark;
+        hv *= 0.35 + 0.65 * k;
+        rv = 244;
+      }
+
+      aImg.data[idx] = Math.max(0, Math.min(255, cr));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, cg));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, cb));
+      aImg.data[idx + 3] = 255;
+
+      const hClamped = Math.max(0, Math.min(255, hv));
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = hClamped;
+      hImg.data[idx + 3] = 255;
+
+      const rClamped = Math.max(0, Math.min(255, rv));
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rClamped;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Проработанные анкерные болты / винты в стенах (шайба, шестигранник, шлиц, тень, ржавый подтёк)
+  const screwCoords = [
+    [128, 190], [384, 190], [640, 190], [896, 190],
+    [128, 440], [384, 440], [640, 440], [896, 440],
+    [128, 720], [384, 720], [640, 720], [896, 720],
+    [256, 315], [768, 315], [256, 865], [768, 865],
+  ];
+  for (let i = 0; i < screwCoords.length; i++) {
+    const [px, py] = screwCoords[i];
+    const angle = rand() * Math.PI;
+    const isHex = i % 3 === 0;
+
+    // Ржавое кольцо вокруг крепёжного отверстия
+    const rustRing = actx.createRadialGradient(px, py, 3, px, py, 19);
+    rustRing.addColorStop(0, 'rgba(58, 30, 16, 0.58)');
+    rustRing.addColorStop(0.55, 'rgba(66, 36, 18, 0.24)');
+    rustRing.addColorStop(1, 'rgba(66, 36, 18, 0)');
+    actx.fillStyle = rustRing;
+    actx.beginPath();
+    actx.arc(px, py, 19, 0, Math.PI * 2);
+    actx.fill();
+
+    // Короткий вертикальный ржавый потёк
+    const dg = actx.createLinearGradient(0, py + 4, 0, py + 58 + rand() * 34);
+    dg.addColorStop(0, 'rgba(62, 32, 16, 0.42)');
+    dg.addColorStop(1, 'rgba(62, 32, 16, 0)');
+    actx.fillStyle = dg;
+    actx.fillRect(px - 2.5, py + 4, 5, 58 + rand() * 34);
+
+    // Контактная тень под шайбой
+    actx.fillStyle = 'rgba(10, 9, 8, 0.72)';
+    actx.beginPath();
+    actx.arc(px + 1.5, py + 2.2, 9.5, 0, Math.PI * 2);
+    actx.fill();
+
+    // Стальная шайба (матовый окисленный металл, не светится в темноте!)
+    const washG = actx.createLinearGradient(px - 8, py - 8, px + 8, py + 8);
+    washG.addColorStop(0, '#3e3b36');
+    washG.addColorStop(0.5, '#2b2925');
+    washG.addColorStop(1, '#1a1917');
+    actx.fillStyle = washG;
+    actx.beginPath();
+    actx.arc(px, py, 8.8, 0, Math.PI * 2);
+    actx.fill();
+    rctx.fillStyle = 'rgb(188, 188, 188)';
+    rctx.beginPath();
+    rctx.arc(px, py, 8.8, 0, Math.PI * 2);
+    rctx.fill();
+
+    // Выпуклая шайба в карте высот
+    hctx.fillStyle = 'rgb(200, 200, 200)';
+    hctx.beginPath();
+    hctx.arc(px, py, 9, 0, Math.PI * 2);
+    hctx.fill();
+
+    // Головка винта или шестигранного болта
+    actx.save();
+    actx.translate(px, py);
+    actx.rotate(angle);
+    hctx.save();
+    hctx.translate(px, py);
+    hctx.rotate(angle);
+
+    if (isHex) {
+      actx.fillStyle = '#383530';
+      actx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        if (k === 0) actx.moveTo(Math.cos(a) * 5.8, Math.sin(a) * 5.8);
+        else actx.lineTo(Math.cos(a) * 5.8, Math.sin(a) * 5.8);
+      }
+      actx.closePath();
+      actx.fill();
+      actx.strokeStyle = 'rgba(18, 16, 14, 0.75)';
+      actx.lineWidth = 1;
+      actx.stroke();
+
+      hctx.fillStyle = 'rgb(225, 225, 225)';
+      hctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        if (k === 0) hctx.moveTo(Math.cos(a) * 5.8, Math.sin(a) * 5.8);
+        else hctx.lineTo(Math.cos(a) * 5.8, Math.sin(a) * 5.8);
+      }
+      hctx.closePath();
+      hctx.fill();
+    } else {
+      // Круглая шляпка со шлицем (прямым или крестовым)
+      const headG = actx.createRadialGradient(-1.5, -1.5, 0.5, 0, 0, 6);
+      headG.addColorStop(0, '#4a4741');
+      headG.addColorStop(1, '#201e1c');
+      actx.fillStyle = headG;
+      actx.beginPath();
+      actx.arc(0, 0, 5.8, 0, Math.PI * 2);
+      actx.fill();
+      hctx.fillStyle = 'rgb(222, 222, 222)';
+      hctx.beginPath();
+      hctx.arc(0, 0, 5.8, 0, Math.PI * 2);
+      hctx.fill();
+
+      // Шлиц (углубление в карте высот и тёмная прорезь на albedo)
+      actx.fillStyle = 'rgba(14, 13, 12, 0.9)';
+      hctx.fillStyle = 'rgb(28, 28, 28)';
+      actx.fillRect(-4.6, -1.0, 9.2, 2.0);
+      hctx.fillRect(-4.6, -1.0, 9.2, 2.0);
+      if (i % 2 === 0) {
+        actx.fillRect(-1.0, -4.6, 2.0, 9.2);
+        hctx.fillRect(-1.0, -4.6, 2.0, 9.2);
+      }
+    }
+    actx.restore();
+    hctx.restore();
+  }
+
+  // Мягкая сырость, плесень, высолы и редкие трещины (без прямоугольных чиркашей!)
+  drawStains(actx, size, size, rand, 24, 22, 20, 17, 0.32, 1.5);
+  drawStains(actx, size, size, rand, 14, 68, 38, 18, 0.22, 1.7);
+  drawStains(actx, size, size, rand, 12, 28, 38, 25, 0.24, 1.2);
+  drawStains(actx, size, size, rand, 10, 132, 128, 118, 0.13, 1.3);
+  drawStains(rctx, size, size, rand, 16, 48, 48, 48, 0.42, 1.4);
+  drawBranchingCracks(actx, hctx, size, size, rand, 3, 0.46);
+
+  const normalCanvas = buildNormalCanvas(height, 3.1);
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(normalCanvas, false, 1, 1),
+    normalScale: new THREE.Vector2(1.05, 1.05),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.94,
+    metalness: 0.04,
+  });
+
+  // Реалистичный выцветший советский промышленный трафарет (с перемычками, потёртостями и перекосом)
+  const decalCanvas = document.createElement('canvas');
+  decalCanvas.width = decalCanvas.height = size;
+  const dctx = decalCanvas.getContext('2d');
+  dctx.drawImage(albedo, 0, 0);
+
+  const stencilLayer = document.createElement('canvas');
+  stencilLayer.width = stencilLayer.height = size;
+  const sctx = stencilLayer.getContext('2d');
+
+  sctx.save();
+  sctx.translate(size * 0.5, size * 0.36);
+  sctx.rotate(-0.022); // лёгкий кривой прижим трафарета рабочим
+
+  // Приглушённая облупленная охристо-серая краска (не яркая цифровая печать)
+  sctx.fillStyle = 'rgba(148, 132, 92, 0.72)';
+  sctx.font = 'bold 112px "Courier New", Consolas, monospace';
+  sctx.textAlign = 'center';
+  sctx.textBaseline = 'middle';
+  sctx.fillText('Б-4', 0, -18);
+
+  sctx.fillStyle = 'rgba(132, 122, 102, 0.65)';
+  sctx.font = 'bold 38px "Courier New", Consolas, monospace';
+  sctx.fillText('сек. II', 0, 56);
+
+  // Тонкая потёртая черта и стрелка-трафарет
+  sctx.fillStyle = 'rgba(118, 52, 42, 0.58)';
+  sctx.fillRect(-130, 22, 260, 7);
+
+  // Вырезаем характерные перемычки трафарета, чтобы буквы читались как настоящая трафаретная маска
+  sctx.globalCompositeOperation = 'destination-out';
+  sctx.fillStyle = 'rgba(0,0,0,1)';
+  sctx.fillRect(-122, -78, 8, 140);
+  sctx.fillRect(-52, -78, 7, 140);
+  sctx.fillRect(36, -78, 8, 140);
+  sctx.fillRect(102, -78, 6, 140);
+  sctx.fillRect(-170, -24, 340, 5);
+
+  // Истирание краски шумом (проплешины от времени и сырости)
+  for (let i = 0; i < 650; i++) {
+    const px = (rand() - 0.5) * 340;
+    const py = (rand() - 0.5) * 180;
+    const r = 1 + rand() * 5.5;
+    sctx.globalAlpha = 0.25 + rand() * 0.65;
+    sctx.beginPath();
+    sctx.arc(px, py, r, 0, Math.PI * 2);
+    sctx.fill();
+  }
+  sctx.restore();
+
+  // Лёгкий потёк краски вниз от букв
+  sctx.save();
+  for (const dx of [-88, -14, 62]) {
+    const dg = sctx.createLinearGradient(0, size * 0.37, 0, size * 0.48);
+    dg.addColorStop(0, 'rgba(130, 114, 78, 0.32)');
+    dg.addColorStop(1, 'rgba(130, 114, 78, 0)');
+    sctx.fillStyle = dg;
+    sctx.fillRect(size * 0.5 + dx, size * 0.37, 3 + rand() * 4, size * 0.11);
+  }
+  sctx.restore();
+
+  dctx.save();
+  dctx.globalAlpha = 0.54;
+  dctx.drawImage(stencilLayer, 0, 0);
+  dctx.restore();
+  drawStains(dctx, size, size, rand, 8, 22, 20, 17, 0.28, 1.4);
+
+  const wallStencilMat = new THREE.MeshStandardMaterial({
+    map: configureTexture(decalCanvas, true, 1, 1),
+    normalMap: wallMat.normalMap,
+    normalScale: wallMat.normalScale,
+    roughnessMap: wallMat.roughnessMap,
+    roughness: 0.94,
+    metalness: 0.04,
+  });
+
+  // Вторая вариация стены без кляксы скола краски (убирает заметное повторение тайлов в коридоре!)
+  const altCanvas = document.createElement('canvas');
+  altCanvas.width = altCanvas.height = size;
+  const altCtx = altCanvas.getContext('2d');
+  // Переворачиваем и закрашиваем сколы мягкими пятнами сырости
+  altCtx.save();
+  altCtx.translate(size, 0);
+  altCtx.scale(-1, 1);
+  altCtx.drawImage(albedo, 0, 0);
+  altCtx.restore();
+  drawStains(altCtx, size, size, rand, 18, 28, 30, 26, 0.34, 1.3);
+  drawStains(altCtx, size, size, rand, 10, 20, 18, 16, 0.32, 1.6);
+
+  const wallAltMat = new THREE.MeshStandardMaterial({
+    map: configureTexture(altCanvas, true, 1, 1),
+    normalMap: wallMat.normalMap,
+    normalScale: wallMat.normalScale,
+    roughnessMap: wallMat.roughnessMap,
+    roughness: 0.94,
+    metalness: 0.04,
+  });
+
+  // Третья чистая вариация (ровная грязно-болотная панель без повторяющейся дыры)
+  const cleanCanvas = document.createElement('canvas');
+  cleanCanvas.width = cleanCanvas.height = size;
+  const cleanCtx = cleanCanvas.getContext('2d');
+  cleanCtx.drawImage(albedo, 0, 0);
+  cleanCtx.fillStyle = 'rgba(30, 34, 29, 0.82)';
+  cleanCtx.fillRect(0, size * 0.568, size, size * 0.35);
+  drawStains(cleanCtx, size, size, rand, 24, 34, 38, 32, 0.28, 1.4);
+  drawStains(cleanCtx, size, size, rand, 14, 16, 15, 13, 0.36, 1.2);
+  const wallCleanMat = new THREE.MeshStandardMaterial({
+    map: configureTexture(cleanCanvas, true, 1, 1),
+    normalMap: wallMat.normalMap,
+    normalScale: wallMat.normalScale,
+    roughnessMap: wallMat.roughnessMap,
+    roughness: 0.94,
+    metalness: 0.04,
+  });
+
+  return { wallMat, wallAltMat, wallCleanMat, wallStencilMat };
+}
+
+export function createFloorMaterial() {
+  return cached('floor', _createFloorMaterial);
+}
+
+function _createFloorMaterial() {
+  const size = 1024;
+  const rand = mulberry32(7719);
+  const fbm = makeNoise2D(128, 2203);
+  const fbmFine = makeNoise2D(128, 5501);
+
+  const fField = buildFbmField(256, fbm, 5, 4);
+  const ffField = buildFbmField(256, fbmFine, 4, 18);
+  const wField = buildFbmField(256, fbm, 4, 4, 0.85, 0.85, 0.4, 0.2);
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  const tilePx = 256;
+
+  for (let y = 0; y < size; y++) {
+    const ty = (y / tilePx) | 0;
+    const gy = y % tilePx;
+    const gyEdge = Math.min(gy, tilePx - gy);
+    const fy = y * 0.25;
+
+    for (let x = 0; x < size; x++) {
+      const fx = x * 0.25;
+      const n = sampleFieldBilinear(fField, 256, fx, fy);
+      const nf = sampleFieldBilinear(ffField, 256, fx, fy);
+      const wet = sampleFieldBilinear(wField, 256, fx, fy);
+      const grain = (Math.sin(x * 19.19 + y * 47.73) * 28411.13) % 1;
+      const micro = (grain - Math.floor(grain)) * 2 - 1;
+
+      const tx = (x / tilePx) | 0;
+      const tileTint = ((tx * 17 + ty * 31) % 21) - 10;
+
+      const gx = x % tilePx;
+      const edgeDist = Math.min(gx, tilePx - gx, gyEdge);
+      const isGrout = edgeDist < 7;
+      const isBevel = edgeDist >= 7 && edgeDist < 13;
+
+      const idx = (y * size + x) * 4;
+      let cr = 56 + n * 30 + nf * 18 + tileTint * 1.15 + micro * 4;
+      let cg = 55 + n * 28 + nf * 16 + tileTint * 0.95 + micro * 4;
+      let cb = 50 + n * 24 + nf * 14 + tileTint * 0.75 + micro * 3;
+      let hv = 162 + n * 48 + nf * 32 + micro * 9;
+      let rv = 152 + n * 64 - nf * 22;
+      if (wet < 0.36) {
+        const wFactor = (0.36 - wet) / 0.36;
+        cr *= 1 - wFactor * 0.36;
+        cg *= 1 - wFactor * 0.34;
+        cb *= 1 - wFactor * 0.32;
+        rv = 24 + (1 - wFactor) * 95;
+      }
+
+      if (isBevel) {
+        const b = (edgeDist - 7) / 6;
+        hv *= 0.65 + 0.35 * b;
+        cr *= 0.82 + 0.18 * b;
+        cg *= 0.82 + 0.18 * b;
+        cb *= 0.82 + 0.18 * b;
+      }
+
+      if (isGrout) {
+        cr = 18 + nf * 18;
+        cg = 17 + nf * 16;
+        cb = 15 + nf * 14;
+        hv = 26 + nf * 24;
+        rv = 242;
+      }
+
+      aImg.data[idx] = Math.max(0, Math.min(255, cr));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, cg));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, cb));
+      aImg.data[idx + 3] = 255;
+
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.max(0, Math.min(255, hv));
+      hImg.data[idx + 3] = 255;
+
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(0, Math.min(255, rv));
+      rImg.data[idx + 3] = 255;
+    }
+  }
+
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Мелкая крошка и мусор на полу
+  for (let i = 0; i < 420; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const rad = 1 + rand() * 3.2;
+    const tone = 35 + Math.floor(rand() * 55);
+    actx.fillStyle = `rgb(${tone},${tone - 2},${tone - 5})`;
+    actx.beginPath();
+    actx.arc(px, py, rad, 0, Math.PI * 2);
+    actx.fill();
+    hctx.fillStyle = 'rgb(245,245,245)';
+    hctx.beginPath();
+    hctx.arc(px, py, rad, 0, Math.PI * 2);
+    hctx.fill();
+  }
+
+  drawStains(actx, size, size, rand, 22, 18, 16, 14, 0.36, 0.9);
+  drawStains(actx, size, size, rand, 10, 64, 34, 18, 0.24, 1.0);
+  drawBranchingCracks(actx, hctx, size, size, rand, 4, 0.44);
+
+  const normalCanvas = buildNormalCanvas(height, 3.3);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(normalCanvas, false, 1, 1),
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.88,
+    metalness: 0.16,
+  });
+}
+
+export function createCeilingMaterial() {
+  return cached('ceiling', _createCeilingMaterial);
+}
+
+function _createCeilingMaterial() {
+  const size = 512;
+  const rand = mulberry32(9081);
+  const fbm = makeNoise2D(128, 6103);
+  const fbmFine = makeNoise2D(128, 1117);
+  const fField = buildFbmField(128, fbm, 4, 4);
+  const ffField = buildFbmField(128, fbmFine, 4, 18);
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  const tile = 128;
+  for (let y = 0; y < size; y++) {
+    const gy = y % tile;
+    const fy = y * 0.25;
+    const ty = (y / tile) | 0;
+    for (let x = 0; x < size; x++) {
+      const gx = x % tile;
+      const fx = x * 0.25;
+      const tx = (x / tile) | 0;
+      const n = sampleFieldBilinear(fField, 128, fx, fy);
+      const nf = sampleFieldBilinear(ffField, 128, fx, fy);
+      const micro = ((Math.sin(x * 17.3 + y * 53.7) * 24113.19) % 1);
+      const m = (micro - Math.floor(micro)) * 2 - 1;
+      const tileTone = ((tx * 13 + ty * 29) % 15) - 7;
+
+      const edge = Math.min(gx, tile - gx, gy, tile - gy);
+      const isProfile = edge < 5;
+      const isLip = edge >= 5 && edge < 8;
+
+      const idx = (y * size + x) * 4;
+      // Перфорированная старая подвесная плитка с грязным тоном
+      const speck = m > 0.62 ? -14 : 0;
+      let r = 46 + n * 24 + nf * 14 + tileTone + speck;
+      let g = 45 + n * 22 + nf * 13 + tileTone + speck;
+      let b = 41 + n * 19 + nf * 11 + tileTone * 0.8 + speck;
+      let h = 152 + nf * 42 + speck * 3;
+      let rv = 228 + n * 20;
+
+      if (isLip) {
+        r *= 0.72; g *= 0.72; b *= 0.72;
+        h = 92;
+      } else if (isProfile) {
+        // Матовый тёмный Т-профиль (не светится от envMap в темноте!)
+        r = 26 + nf * 10;
+        g = 26 + nf * 9;
+        b = 24 + nf * 9;
+        h = 180;
+        rv = 212 + nf * 18;
+      }
+
+      aImg.data[idx] = Math.max(0, Math.min(255, r));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, g));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, b));
+      aImg.data[idx + 3] = 255;
+
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.max(0, Math.min(255, h));
+      hImg.data[idx + 3] = 255;
+
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(0, Math.min(255, rv));
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Реалистичные бурые разводы сырости, просачивающейся сквозь плиты
+  for (let i = 0; i < 8; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const rad = 28 + rand() * 68;
+    const sg = actx.createRadialGradient(px, py, 6, px, py, rad);
+    sg.addColorStop(0.0, 'rgba(34, 24, 14, 0.36)');
+    sg.addColorStop(0.75, 'rgba(54, 38, 22, 0.24)');
+    sg.addColorStop(0.92, 'rgba(66, 48, 28, 0.38)');
+    sg.addColorStop(1.0, 'rgba(66, 48, 28, 0)');
+    actx.fillStyle = sg;
+    actx.beginPath();
+    actx.arc(px, py, rad, 0, Math.PI * 2);
+    actx.fill();
+  }
+  drawStains(actx, size, size, rand, 18, 14, 13, 12, 0.38, 1.0);
+  drawBranchingCracks(actx, hctx, size, size, rand, 2, 0.36);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(buildNormalCanvas(height, 2.5), false, 1, 1),
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.94,
+    metalness: 0.04,
+    envMapIntensity: 0.14,
+  });
+}
+
+// Проработанная текстура металлического корпуса потолочного светильника (потёртая эмаль, копоть, ржавчина)
+export function createLampHousingMaterial() {
+  return cached('lampHousing', () => {
+    const w = 512;
+    const h = 256;
+    const rand = mulberry32(4813);
+    const fbm = makeNoise2D(64, 4801);
+    const fField = buildFbmField(128, fbm, 4, 5);
+
+    const albedo = document.createElement('canvas');
+    const height = document.createElement('canvas');
+    const rough = document.createElement('canvas');
+    albedo.width = height.width = rough.width = w;
+    albedo.height = height.height = rough.height = h;
+    const actx = albedo.getContext('2d');
+    const hctx = height.getContext('2d');
+    const rctx = rough.getContext('2d');
+    const aImg = actx.createImageData(w, h);
+    const hImg = hctx.createImageData(w, h);
+    const rImg = rctx.createImageData(w, h);
+
+    for (let y = 0; y < h; y++) {
+      const fy = (y / h) * 128;
+      const v = y / h;
+      const edgeWear = Math.max(0, 1 - Math.min(v, 1 - v) / 0.18);
+      for (let x = 0; x < w; x++) {
+        const fx = (x / w) * 128;
+        const n = sampleFieldBilinear(fField, 128, fx, fy);
+        const u = x / w;
+        const endSoot = Math.max(0, 1 - Math.min(u, 1 - u) / 0.22);
+        const isRust = n + edgeWear * 0.4 > 0.78;
+        let r = 64 + n * 24 - endSoot * 26;
+        let g = 65 + n * 23 - endSoot * 28;
+        let b = 60 + n * 20 - endSoot * 28;
+        let hv = 160 + n * 35;
+        let rv = 110 + n * 48 + endSoot * 65;
+        if (isRust) {
+          r = 66 + n * 28; g = 34 + n * 16; b = 20 + n * 10;
+          hv = 120 + n * 30;
+          rv = 215;
+        }
+        const idx = (y * w + x) * 4;
+        aImg.data[idx] = Math.max(0, Math.min(255, r));
+        aImg.data[idx + 1] = Math.max(0, Math.min(255, g));
+        aImg.data[idx + 2] = Math.max(0, Math.min(255, b));
+        aImg.data[idx + 3] = 255;
+        hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.min(255, hv);
+        hImg.data[idx + 3] = 255;
+        rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.min(255, rv);
+        rImg.data[idx + 3] = 255;
+      }
+    }
+    actx.putImageData(aImg, 0, 0);
+    hctx.putImageData(hImg, 0, 0);
+    rctx.putImageData(rImg, 0, 0);
+
+    // Вентиляционные прорези и царапины на корпусе
+    actx.fillStyle = 'rgba(12, 11, 10, 0.8)';
+    hctx.fillStyle = 'rgb(20, 20, 20)';
+    for (let i = 0; i < 6; i++) {
+      actx.fillRect(60 + i * 22, h * 0.2, 8, h * 0.22);
+      hctx.fillRect(60 + i * 22, h * 0.2, 8, h * 0.22);
+      actx.fillRect(w - 180 + i * 22, h * 0.2, 8, h * 0.22);
+      hctx.fillRect(w - 180 + i * 22, h * 0.2, 8, h * 0.22);
+    }
+    drawStains(actx, w, h, rand, 10, 18, 16, 13, 0.34, 1.0);
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(albedo, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(height, 2.2), false, 1, 1),
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: configureTexture(rough, false, 1, 1),
+      roughness: 0.65,
+      metalness: 0.72,
+    });
+  });
+}
+
+// Кастомный GLSL-шейдер самой люминесцентной трубки:
+// выгоревшие чёрные электроды по краям, пыль на стекле, горячее ядро (Fresnel) и бегущий газоразряд
+export function createLampTubeShaderMaterial(colorHex) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uPower: { value: 1.0 },
+      uTime: { value: 0.0 },
+      uPhase: { value: Math.random() * 50 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uPower;
+      uniform float uTime;
+      uniform float uPhase;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // Потемневшие от старости концы трубки (выгоревшие электроды)
+        float endDist = min(vUv.y, 1.0 - vUv.y);
+        float burn = smoothstep(0.0, 0.14, endDist);
+        float sootRing = 1.0 - 0.68 * exp(-pow((endDist - 0.045) / 0.04, 2.0));
+
+        // Пыльные разводы на колбе лампы
+        float dust = 0.86 + 0.14 * sin(vUv.y * 29.0 + vUv.x * 11.0 + uPhase) * cos(vUv.y * 13.0);
+
+        // Бегущая волна газового разряда и лёгкий гул 100 Гц
+        float plasma = 0.92 + 0.08 * sin(vUv.y * 22.0 - uTime * 26.0 + uPhase);
+        float hum = 0.95 + 0.05 * sin(uTime * 62.0 + uPhase);
+
+        // Горячая сердцевина и мягкое падение к краю трубки
+        float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.0, 1.0);
+        float core = mix(0.62, 1.35, pow(ndv, 0.75));
+
+        vec3 offCol = vec3(0.075, 0.072, 0.065) * sootRing * dust;
+        vec3 onCol = uColor * core * burn * sootRing * dust * plasma * hum * 1.18;
+        vec3 col = mix(offCol, onCol, clamp(uPower, 0.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+export function createRustMetalMaterial(tint = [68, 66, 62]) {
+  const key = `metal_${tint.join('_')}`;
+  return cached(key, () => {
+    const base = cached('metal_base_textures', () => _createRustMetalBase());
+    return new THREE.MeshStandardMaterial({
+      map: base.map,
+      normalMap: base.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: base.roughnessMap,
+      metalnessMap: base.metalnessMap,
+      roughness: 0.9,
+      metalness: 0.62,
+      envMapIntensity: 0.25,
+      color: new THREE.Color(tint[0] / 72, tint[1] / 70, tint[2] / 65),
+    });
+  });
+}
+
+function _createRustMetalBase() {
+  const size = 512;
+  const rand = mulberry32(3191);
+  const fbm = makeNoise2D(64, 4447);
+  const fbmFine = makeNoise2D(64, 7211);
+  const fbmPit = makeNoise2D(64, 9127);
+  const tint = [62, 60, 56];
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  const metal = document.createElement('canvas');
+  albedo.width = height.width = rough.width = metal.width = size;
+  albedo.height = height.height = rough.height = metal.height = size;
+
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+  const mctx = metal.getContext('2d');
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+  const mImg = mctx.createImageData(size, size);
+
+  const fField = buildFbmField(128, fbm, 5, 3);
+  const ffField = buildFbmField(128, fbmFine, 4, 9);
+  const pitField = buildFbmField(128, fbmPit, 3, 6);
+
+  for (let y = 0; y < size; y++) {
+    const fy = y * 0.25;
+    for (let x = 0; x < size; x++) {
+      const fx = x * 0.25;
+      const n = sampleFieldBilinear(fField, 128, fx, fy);
+      const nf = sampleFieldBilinear(ffField, 128, fx, fy);
+      const pit = sampleFieldBilinear(pitField, 128, fx, fy);
+      const idx = (y * size + x) * 4;
+
+      // Приглушённая, редкая патина ржавчины без ярких пятен и без искрящегося шума в темноте
+      const rustRaw = (n + (nf - 0.5) * 0.14) - 0.60;
+      const rust = rustRaw > 0 ? Math.min(1, rustRaw / 0.24) : 0;
+      const shallowPit = rust > 0.2 ? Math.max(0, (pit - 0.44) * 1.1) * rust : 0;
+
+      // Тёмная крашеная/оцинкованная сталь + глухой тёмно-бурый окисел
+      const ao = 1.0 - shallowPit * 0.26;
+      const r = (tint[0] * (0.80 + n * 0.28 + nf * 0.08) + rust * 24) * ao;
+      const g = (tint[1] * (0.80 + n * 0.28 + nf * 0.08) + rust * 6) * ao;
+      const b = (tint[2] * (0.80 + n * 0.28 + nf * 0.07) - rust * 8) * ao;
+
+      // Плавная глубина без высокочастотной «сыпи» (не мерцает пикселями от фонаря!)
+      const h = 148 + (nf - 0.5) * 14 - rust * 34 - shallowPit * 22;
+      const rv = 112 + nf * 28 + rust * 96;
+      const mv = 186 - rust * 124;
+
+      aImg.data[idx] = Math.max(0, Math.min(255, r));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, g));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, b));
+      aImg.data[idx + 3] = 255;
+
+      const hc = Math.max(0, Math.min(255, h));
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = hc;
+      hImg.data[idx + 3] = 255;
+
+      const rc = Math.max(0, Math.min(255, rv));
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rc;
+      rImg.data[idx + 3] = 255;
+
+      const mc = Math.max(0, Math.min(255, mv));
+      mImg.data[idx] = mImg.data[idx + 1] = mImg.data[idx + 2] = mc;
+      mImg.data[idx + 3] = 255;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+  mctx.putImageData(mImg, 0, 0);
+
+  // Редкие тонкие потёртости
+  for (let i = 0; i < 20; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 14 + rand() * 64;
+    const ang = (rand() - 0.5) * 2.2;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    const lw = 0.7 + rand() * 0.8;
+
+    actx.strokeStyle = 'rgba(118,114,106,0.18)';
+    actx.lineWidth = lw;
+    actx.beginPath(); actx.moveTo(x, y); actx.lineTo(x2, y2); actx.stroke();
+
+    hctx.strokeStyle = 'rgba(105,105,105,0.45)';
+    hctx.lineWidth = lw;
+    hctx.beginPath(); hctx.moveTo(x, y); hctx.lineTo(x2, y2); hctx.stroke();
+
+    rctx.strokeStyle = 'rgba(72,72,72,0.45)';
+    rctx.lineWidth = lw;
+    rctx.beginPath(); rctx.moveTo(x, y); rctx.lineTo(x2, y2); rctx.stroke();
+  }
+
+  return {
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(buildNormalCanvas(height, 1.6), false, 1, 1),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    metalnessMap: configureTexture(metal, false, 1, 1),
+  };
+}
+
+export function createWoodMaterial() {
+  return cached('wood', _createWoodMaterial);
+}
+
+function _createWoodMaterial() {
+  const size = 512;
+  const rand = mulberry32(8821);
+  const fbm = makeNoise2D(96, 8821);
+  const fbmFine = makeNoise2D(96, 3319);
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  const plankCount = 4;
+  const plankW = size / plankCount;
+  // Индивидуальный тон и смещение волокон для каждой доски
+  const plankMeta = Array.from({ length: plankCount }, () => ({
+    tint: (rand() - 0.5) * 18,
+    offsetX: rand() * 3.1,
+    offsetY: rand() * 3.1,
+    freq: 0.24 + rand() * 0.16,
+  }));
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const pIdx = Math.min(plankCount - 1, Math.floor(x / plankW));
+      const meta = plankMeta[pIdx];
+      const lx = x - pIdx * plankW;
+      const u = x / size;
+
+      // Волокна строго ВДОЛЬ доски (по Y), с плавным органическим изгибом по X
+      const warp = fbm(u * 1.4 + meta.offsetX, v * 0.45 + meta.offsetY, 4, 4) * 10.5;
+      const ring = Math.sin((lx + warp) * meta.freq) * 0.5 + 0.5;
+      const fiber = fbmFine((u * 10) + meta.offsetX, v * 0.65 + meta.offsetY, 3, 6);
+      const streak = fbmFine((u * 26) + meta.offsetY, v * 1.1, 2, 8);
+
+      const seamDist = Math.min(lx, plankW - lx);
+      const isSeam = seamDist < 2.5;
+      const isBevel = seamDist >= 2.5 && seamDist < 7;
+
+      const idx = (y * size + x) * 4;
+      let r = 82 + meta.tint + ring * 18 + fiber * 16 + streak * 8;
+      let g = 64 + meta.tint * 0.8 + ring * 13 + fiber * 12 + streak * 6;
+      let b = 45 + meta.tint * 0.55 + ring * 8 + fiber * 9 + streak * 4;
+      let h = 132 + ring * 26 + fiber * 40 + streak * 18;
+      let rv = 186 + (1 - ring) * 34 + (1 - fiber) * 18;
+
+      // Лёгкое потемнение торцов досок сверху/снизу
+      const endDist = Math.min(v, 1 - v);
+      if (endDist < 0.08) {
+        const ek = endDist / 0.08;
+        r *= 0.72 + 0.28 * ek;
+        g *= 0.72 + 0.28 * ek;
+        b *= 0.72 + 0.28 * ek;
+      }
+
+      if (isBevel) {
+        const bk = (seamDist - 2.5) / 4.5;
+        r *= 0.78 + 0.22 * bk;
+        g *= 0.78 + 0.22 * bk;
+        b *= 0.78 + 0.22 * bk;
+        h *= 0.68 + 0.32 * bk;
+      }
+      if (isSeam) {
+        r = 38; g = 30; b = 22;
+        h = 42;
+        rv = 235;
+      }
+
+      aImg.data[idx] = Math.max(0, Math.min(255, r));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, g));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, b));
+      aImg.data[idx + 3] = 255;
+
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.max(0, Math.min(255, h));
+      hImg.data[idx + 3] = 255;
+
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(0, Math.min(255, rv));
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Реалистичные небольшие сучки и трещины рассыхания вдоль досок
+  for (let i = 0; i < 6; i++) {
+    const px = 22 + rand() * (size - 44);
+    const py = 50 + rand() * (size - 100);
+    const rx = 4 + rand() * 5;
+    const ry = 9 + rand() * 11;
+    const kg = actx.createRadialGradient(px, py, 1, px, py, ry);
+    kg.addColorStop(0, 'rgba(32, 22, 14, 0.78)');
+    kg.addColorStop(0.55, 'rgba(54, 38, 24, 0.42)');
+    kg.addColorStop(1, 'rgba(54, 38, 24, 0)');
+    actx.save();
+    actx.translate(px, py);
+    actx.scale(rx / ry, 1);
+    actx.fillStyle = kg;
+    actx.beginPath();
+    actx.arc(0, 0, ry, 0, Math.PI * 2);
+    actx.fill();
+    actx.restore();
+  }
+
+  // Тёмные шляпки гвоздей по торцам досок
+  for (let p = 0; p < plankCount; p++) {
+    const base = p * plankW;
+    for (const ny of [18, size - 18]) {
+      for (const nx of [base + 22, base + plankW - 22]) {
+        actx.fillStyle = 'rgba(26, 22, 19, 0.85)';
+        actx.beginPath();
+        actx.arc(nx, ny, 3.4, 0, Math.PI * 2);
+        actx.fill();
+        hctx.fillStyle = 'rgb(235, 235, 235)';
+        hctx.beginPath();
+        hctx.arc(nx, ny, 3.2, 0, Math.PI * 2);
+        hctx.fill();
+      }
+    }
+  }
+
+  // Лёгкие пятна сырости
+  drawStains(actx, size, size, rand, 10, 20, 16, 11, 0.28, 1.3);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(buildNormalCanvas(height, 1.9), false, 1, 1),
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+}
+
+// Проработанная текстура столешницы небольшого технического столика
+export function createTableTopMaterial() {
+  return cached('tableTop', _createTableTopMaterial);
+}
+
+function _createTableTopMaterial() {
+  const size = 512;
+  const rand = mulberry32(5519);
+  const fbm = makeNoise2D(96, 2293);
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+
+  // Потёртая тёмно-оливковая стальная эмаль
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  const fField = buildFbmField(128, fbm, 4, 4);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const fy = y * 0.25;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const n = sampleFieldBilinear(fField, 128, x * 0.25, fy);
+      const border = Math.min(u, v, 1 - u, 1 - v);
+      // Плавная граница износа по краям без ступенек и бинарного порога
+      const borderFade = Math.max(0, Math.min(1, (0.095 - border) / 0.095));
+      const noiseFade = Math.max(0, Math.min(1, (n - 0.30) / 0.28));
+      const rustEdge = borderFade * borderFade * noiseFade;
+      const worn = Math.max(0, Math.min(1, (n - 0.56) / 0.34));
+      const idx = (y * size + x) * 4;
+
+      const r = 46 + n * 22 + worn * 28 + rustEdge * 42;
+      const g = 52 + n * 22 + worn * 22 + rustEdge * 12;
+      const b = 45 + n * 18 + worn * 18 - rustEdge * 8;
+
+      aImg.data[idx] = Math.min(255, r);
+      aImg.data[idx + 1] = Math.min(255, g);
+      aImg.data[idx + 2] = Math.min(255, b);
+      aImg.data[idx + 3] = 255;
+
+      const h = 152 + n * 26 - rustEdge * 32;
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.max(0, Math.min(255, h));
+      hImg.data[idx + 3] = 255;
+
+      const rv = 128 + n * 52 + rustEdge * 82;
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(0, Math.min(255, rv));
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Мягкие потёртости и неглубокие царапины (без резких ступенчатых диагоналей в normalMap)
+  drawStains(actx, size, size, rand, 14, 18, 16, 12, 0.34, 1.0);
+  drawStains(rctx, size, size, rand, 8, 36, 36, 36, 0.42, 1.0);
+  actx.lineCap = 'round';
+  hctx.lineCap = 'round';
+  rctx.lineCap = 'round';
+  for (let i = 0; i < 22; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 16 + rand() * 78;
+    const ang = rand() * Math.PI * 2;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    const lw = 1.1 + rand() * 0.9;
+    actx.strokeStyle = 'rgba(128, 124, 114, 0.18)';
+    actx.lineWidth = lw;
+    actx.beginPath();
+    actx.moveTo(x, y);
+    actx.lineTo(x2, y2);
+    actx.stroke();
+
+    hctx.strokeStyle = 'rgba(98, 98, 98, 0.32)';
+    hctx.lineWidth = lw + 0.8;
+    hctx.beginPath();
+    hctx.moveTo(x, y);
+    hctx.lineTo(x2, y2);
+    hctx.stroke();
+
+    rctx.strokeStyle = 'rgba(68, 68, 68, 0.38)';
+    rctx.lineWidth = lw + 0.6;
+    rctx.beginPath();
+    rctx.moveTo(x, y);
+    rctx.lineTo(x2, y2);
+    rctx.stroke();
+  }
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(buildNormalCanvas(height, 1.4), false, 1, 1),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.72,
+    metalness: 0.42,
+    envMapIntensity: 0.28,
+  });
+}
+
+// Детализированная этикетка промышленной батарейки
+export function createBatteryLabelMaterial() {
+  return cached('batteryLabel', _createBatteryLabelMaterial);
+}
+
+function _createBatteryLabelMaterial() {
+  const w = 512;
+  const h = 256;
+  const rand = mulberry32(9904);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  // Тёмный графитовый корпус
+  ctx.fillStyle = '#1f221e';
+  ctx.fillRect(0, 0, w, h);
+
+  // Оливково-медный верхний пояс
+  ctx.fillStyle = '#73855d';
+  ctx.fillRect(0, 0, w, 66);
+
+  // Тонкая латунная полоса
+  ctx.fillStyle = '#9c7d42';
+  ctx.fillRect(0, 66, w, 10);
+
+  // Полоса снизу
+  ctx.fillStyle = '#2b2d28';
+  ctx.fillRect(0, h - 38, w, 38);
+
+  // Маркировка с двух сторон цилиндра
+  for (const cx of [128, 384]) {
+    ctx.fillStyle = '#151714';
+    ctx.font = 'bold 28px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('R20  1.5V', cx, 42);
+
+    ctx.fillStyle = '#d4cfc2';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText('ПИТАНИЕ', cx, 134);
+
+    ctx.fillStyle = '#8d967c';
+    ctx.font = '18px monospace';
+    ctx.fillText('ТЕХ. СЕРИЯ 04', cx, 168);
+
+    // Знаки + и -
+    ctx.fillStyle = '#a8874b';
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText('+', cx, 102);
+    ctx.fillStyle = '#9a968c';
+    ctx.fillText('−', cx, h - 12);
+  }
+
+  // Потёртости и царапины
+  drawStains(ctx, w, h, rand, 12, 16, 15, 13, 0.25, 1.0);
+  for (let i = 0; i < 36; i++) {
+    ctx.strokeStyle = `rgba(180,175,160,${(0.08 + rand() * 0.16).toFixed(2)})`;
+    ctx.lineWidth = 1;
+    const x = rand() * w;
+    const y = rand() * h;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 34, y + (rand() - 0.5) * 14);
+    ctx.stroke();
+  }
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(canvas, true, 1, 1),
+    roughness: 0.42,
+    metalness: 0.28,
+    emissive: new THREE.Color(0x1f2b1c),
+    emissiveIntensity: 0.45,
+  });
+}
+
+// Керамический корпус предохранителя с маркировкой
+export function createFuseBodyMaterial() {
+  return cached('fuseBody', _createFuseBodyMaterial);
+}
+
+function _createFuseBodyMaterial() {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#c8be9f';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#8b6830';
+  ctx.fillRect(0, 18, w, 12);
+  ctx.fillRect(0, h - 30, w, 12);
+
+  ctx.fillStyle = '#2c261c';
+  ctx.font = 'bold 28px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('250V 16A', w * 0.5, 74);
+
+  drawStains(ctx, w, h, mulberry32(411), 8, 42, 34, 24, 0.22, 1.0);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(canvas, true, 1, 1),
+    roughness: 0.36,
+    metalness: 0.14,
+    emissive: new THREE.Color(0x6b4e1e),
+    emissiveIntensity: 0.55,
+  });
+}
+
+// Органическая сырая кожа монстра с венами, грязью и normalMap
+export function createEntitySkinMaterial() {
+  return cached('entitySkin', _createEntitySkinMaterial);
+}
+
+function _createEntitySkinMaterial() {
+  const size = 512;
+  const rand = mulberry32(6661);
+  const fbm = makeNoise2D(96, 6613);
+  const fbmFine = makeNoise2D(96, 3137);
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  const fField = buildFbmField(128, fbm, 4, 4);
+  const ffField = buildFbmField(128, fbmFine, 3, 14);
+
+  for (let y = 0; y < size; y++) {
+    const fy = (y >> 2) << 7;
+    for (let x = 0; x < size; x++) {
+      const fIdx = fy + (x >> 2);
+      const n = fField[fIdx];
+      const nf = ffField[fIdx];
+      const idx = (y * size + x) * 4;
+
+      // Бледная трупно-серая, слегка синюшно-грязная плоть
+      const r = 48 + n * 44 + nf * 18;
+      const g = 46 + n * 38 + nf * 16;
+      const b = 42 + n * 32 + nf * 14;
+
+      const h = 115 + n * 75 + nf * 42;
+      const rv = 88 + n * 92 - nf * 25; // местами влажная, блестит от фонаря
+
+      aImg.data[idx] = Math.min(255, r);
+      aImg.data[idx + 1] = Math.min(255, g);
+      aImg.data[idx + 2] = Math.min(255, b);
+      aImg.data[idx + 3] = 255;
+
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.min(255, h);
+      hImg.data[idx + 3] = 255;
+
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(0, Math.min(255, rv));
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Тёмные вены и засохшая кровь/грязь
+  for (let i = 0; i < 24; i++) {
+    let x = rand() * size;
+    let y = rand() * size;
+    let ang = rand() * Math.PI * 2;
+    actx.beginPath();
+    hctx.beginPath();
+    actx.moveTo(x, y);
+    hctx.moveTo(x, y);
+    actx.strokeStyle = i % 3 === 0 ? 'rgba(62, 20, 18, 0.55)' : 'rgba(26, 28, 30, 0.5)';
+    actx.lineWidth = 1.2 + rand() * 2.4;
+    hctx.strokeStyle = 'rgb(200,200,200)';
+    hctx.lineWidth = 2.2;
+    for (let s = 0; s < 14; s++) {
+      ang += (rand() - 0.5) * 0.9;
+      x += Math.cos(ang) * (8 + rand() * 14);
+      y += Math.sin(ang) * (8 + rand() * 14);
+      actx.lineTo(x, y);
+      hctx.lineTo(x, y);
+    }
+    actx.stroke();
+    hctx.stroke();
+  }
+  drawStains(actx, size, size, rand, 14, 24, 14, 12, 0.36, 1.3);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(buildNormalCanvas(height, 2.8), false, 1, 1),
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.56,
+    metalness: 0.14,
+  });
+}
+
+export function createHazardDoorMaterial() {
+  return cached('hazardDoor', _createHazardDoorMaterial);
+}
+
+function _createHazardDoorMaterial() {
+  const size = 512;
+  const rand = mulberry32(6012);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#33322f';
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, size * 0.72, size, size * 0.14);
+  ctx.clip();
+  ctx.fillStyle = '#1b1a18';
+  ctx.fillRect(0, size * 0.72, size, size * 0.14);
+  ctx.fillStyle = '#8b6f39';
+  for (let x = -size; x < size * 2; x += 44) {
+    ctx.beginPath();
+    ctx.moveTo(x, size * 0.72);
+    ctx.lineTo(x + 22, size * 0.72);
+    ctx.lineTo(x - 16, size * 0.86);
+    ctx.lineTo(x - 38, size * 0.86);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.fillStyle = '#121210';
+  ctx.fillRect(size * 0.495, 0, size * 0.01, size);
+
+  ctx.fillStyle = '#141716';
+  ctx.fillRect(size * 0.18, size * 0.24, size * 0.22, size * 0.26);
+  ctx.fillRect(size * 0.60, size * 0.24, size * 0.22, size * 0.26);
+  ctx.strokeStyle = '#4e4b45';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(size * 0.18, size * 0.24, size * 0.22, size * 0.26);
+  ctx.strokeRect(size * 0.60, size * 0.24, size * 0.22, size * 0.26);
+
+  ctx.fillStyle = 'rgba(205, 198, 180, 0.58)';
+  ctx.font = 'bold 42px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ЛИФТ', size * 0.5, size * 0.14);
+
+  drawStains(ctx, size, size, rand, 24, 18, 16, 14, 0.42, 1.8);
+  drawStains(ctx, size, size, rand, 12, 74, 38, 18, 0.25, 1.5);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(canvas, true, 1, 1),
+    roughness: 0.6,
+    metalness: 0.8,
+  });
+}
+
+export function createPuddleMaterial() {
+  return cached('puddle', _createPuddleMaterial);
+}
+
+function _createPuddleMaterial() {
+  const size = 256;
+  const fbm = makeNoise2D(64, 5151);
+  const alphaCanvas = document.createElement('canvas');
+  alphaCanvas.width = alphaCanvas.height = size;
+  const ctx = alphaCanvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x / size - 0.5) * 2;
+      const dy = (y / size - 0.5) * 2;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const wobble = fbm(x / size, y / size, 5, 4) * 0.48;
+      const edge = 1 - Math.max(0, Math.min(1, (dist + wobble - 0.58) / 0.14));
+      const idx = (y * size + x) * 4;
+      img.data[idx] = 16;
+      img.data[idx + 1] = 18;
+      img.data[idx + 2] = 16;
+      img.data[idx + 3] = Math.round(edge * 222);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(alphaCanvas, true, 1, 1),
+    transparent: true,
+    opacity: 0.68,
+    roughness: 0.08,
+    metalness: 0.24,
+    envMapIntensity: 0.85,
+    depthWrite: false,
+  });
+}
+
+export function createDustTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  g.addColorStop(0, 'rgba(215, 206, 185, 0.75)');
+  g.addColorStop(0.5, 'rgba(180, 170, 150, 0.25)');
+  g.addColorStop(1, 'rgba(180, 170, 150, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Детализированный материал промышленной 200-литровой бочки (облупленная эмаль, ржавчина, маркировка, normalMap)
+export function createBarrelMaterial(variant = 'olive') {
+  return cached(`barrel_${variant}`, () => _createBarrelMaterial(variant));
+}
+
+function _createBarrelMaterial(variant) {
+  const size = 512;
+  const rand = mulberry32(variant === 'olive' ? 5111 : 7333);
+  const fbm = makeNoise2D(128, variant === 'olive' ? 2213 : 4409);
+  const fbmFine = makeNoise2D(128, variant === 'olive' ? 6607 : 8803);
+  const fField = buildFbmField(128, fbm, 4, 4);
+  const ffField = buildFbmField(128, fbmFine, 4, 18);
+
+  const baseCol = variant === 'olive' ? [52, 60, 48] : [68, 42, 36];
+
+  const albedo = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  albedo.width = height.width = rough.width = size;
+  albedo.height = height.height = rough.height = size;
+
+  const actx = albedo.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+  const aImg = actx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    // Грязь и ржавчина сильнее у нижнего и верхнего канта и у обручей (v ~ 0.33 и 0.67)
+    const rimWear = Math.max(0, 1 - Math.min(v, 1 - v) / 0.14);
+    const hoopWear = Math.max(0, 1 - Math.min(Math.abs(v - 0.33), Math.abs(v - 0.67)) / 0.06);
+    const fy = y * 0.25;
+
+    for (let x = 0; x < size; x++) {
+      const fx = x * 0.25;
+      const n = sampleFieldBilinear(fField, 128, fx, fy);
+      const nf = sampleFieldBilinear(ffField, 128, fx, fy);
+      const grain = (Math.sin(x * 13.7 + y * 41.3) * 19531.17) % 1;
+      const micro = (grain - Math.floor(grain)) * 2 - 1;
+
+      const rustScore = n * 0.55 + nf * 0.45 + rimWear * 0.42 + hoopWear * 0.34;
+      const isRust = rustScore > 0.72;
+      const rustAmt = isRust ? Math.min(1, (rustScore - 0.72) / 0.14) : 0;
+      const isPaintChip = rustScore > 0.68 && rustScore <= 0.72;
+
+      let r = baseCol[0] * (0.76 + nf * 0.46) + micro * 4;
+      let g = baseCol[1] * (0.76 + nf * 0.46) + micro * 4;
+      let b = baseCol[2] * (0.76 + nf * 0.46) + micro * 3;
+      let h = 165 + nf * 32 + micro * 8;
+      let rv = 112 + n * 48 + nf * 22;
+
+      if (isPaintChip) {
+        r += 16; g += 14; b += 12;
+        h += 18;
+      } else if (isRust) {
+        const rr = 66 + nf * 36;
+        const rg = 32 + nf * 18;
+        const rb = 18 + nf * 10;
+        r = r * (1 - rustAmt) + rr * rustAmt;
+        g = g * (1 - rustAmt) + rg * rustAmt;
+        b = b * (1 - rustAmt) + rb * rustAmt;
+        h = 128 + nf * 48 - rustAmt * 28;
+        rv = 195 + nf * 45;
+      }
+
+      // Потемнение снизу от масла и пыли пола
+      const botGrime = 0.62 + 0.38 * Math.min(1, (1 - v) / 0.25);
+      r *= botGrime; g *= botGrime; b *= botGrime;
+
+      const idx = (y * size + x) * 4;
+      aImg.data[idx] = Math.max(0, Math.min(255, r));
+      aImg.data[idx + 1] = Math.max(0, Math.min(255, g));
+      aImg.data[idx + 2] = Math.max(0, Math.min(255, b));
+      aImg.data[idx + 3] = 255;
+
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.max(0, Math.min(255, h));
+      hImg.data[idx + 3] = 255;
+
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(0, Math.min(255, rv));
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  // Тонкие металлические царапины до светлого металла
+  actx.save();
+  rctx.save();
+  for (let i = 0; i < 65; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 10 + rand() * 52;
+    const ang = (rand() - 0.5) * 1.4;
+    actx.strokeStyle = `rgba(148, 144, 136, ${(0.18 + rand() * 0.22).toFixed(2)})`;
+    actx.lineWidth = 0.7 + rand() * 0.9;
+    actx.beginPath();
+    actx.moveTo(x, y);
+    actx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    actx.stroke();
+    rctx.strokeStyle = 'rgba(42, 42, 42, 0.65)';
+    rctx.lineWidth = 1.1;
+    rctx.beginPath();
+    rctx.moveTo(x, y);
+    rctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    rctx.stroke();
+  }
+  actx.restore();
+  rctx.restore();
+
+  // Приглушённая белая полоса и техническая маркировка
+  actx.save();
+  actx.fillStyle = 'rgba(176, 168, 148, 0.42)';
+  actx.fillRect(0, size * 0.46, size, 3);
+  actx.font = 'bold 26px "Courier New", monospace';
+  actx.fillStyle = 'rgba(182, 174, 152, 0.48)';
+  actx.textAlign = 'center';
+  const label = variant === 'olive' ? 'МАСЛО  200 л' : 'ОГНЕОПАСНО';
+  actx.fillText(label, size * 0.28, size * 0.54);
+  actx.fillText(label, size * 0.78, size * 0.54);
+  actx.restore();
+
+  drawStains(actx, size, size, rand, 14, 18, 15, 12, 0.34, 1.4);
+
+  return new THREE.MeshStandardMaterial({
+    map: configureTexture(albedo, true, 1, 1),
+    normalMap: configureTexture(buildNormalCanvas(height, 2.5), false, 1, 1),
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    roughness: 0.72,
+    metalness: 0.76,
+  });
+}
+
+// Тяжёлый грязный промасленный брезент/роба монстра (тканевое переплетение, складки, потёртости, normalMap)
+export function createCoatMaterial() {
+  return cached('entityCoat', () => {
+    const size = 512;
+    const rand = mulberry32(3917);
+    const fbm = makeNoise2D(96, 3911);
+    const fField = buildFbmField(128, fbm, 4, 4);
+
+    const albedo = document.createElement('canvas');
+    const height = document.createElement('canvas');
+    const rough = document.createElement('canvas');
+    albedo.width = height.width = rough.width = size;
+    albedo.height = height.height = rough.height = size;
+    const actx = albedo.getContext('2d');
+    const hctx = height.getContext('2d');
+    const rctx = rough.getContext('2d');
+    const aImg = actx.createImageData(size, size);
+    const hImg = hctx.createImageData(size, size);
+    const rImg = rctx.createImageData(size, size);
+
+    for (let y = 0; y < size; y++) {
+      const fy = y * 0.25;
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const fx = x * 0.25;
+        const n = sampleFieldBilinear(fField, 128, fx, fy);
+        // Вертикальные складки ткани и мелкое переплетение нитей
+        const weave = ((x & 3) < 2 ? 1 : 0) ^ ((y & 3) < 2 ? 1 : 0);
+        const fold = Math.sin((x / size) * Math.PI * 14 + n * 4.5) * 0.5 + 0.5;
+        const wet = n < 0.36 ? (0.36 - n) / 0.36 : 0;
+        const grime = 0.65 + 0.35 * (1 - v);
+
+        const base = (5 + n * 6 + fold * 5 + weave * 1.6) * grime * (1 - wet * 0.35);
+        const idx = (y * size + x) * 4;
+        aImg.data[idx] = base * 1.06;
+        aImg.data[idx + 1] = base * 1.0;
+        aImg.data[idx + 2] = base * 0.9;
+        aImg.data[idx + 3] = 255;
+
+        const hv = 85 + fold * 95 + weave * 22 + n * 35;
+        hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = Math.min(255, hv);
+        hImg.data[idx + 3] = 255;
+
+        const rv = 228 - wet * 90 + (1 - fold) * 18;
+        rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(90, Math.min(255, rv));
+        rImg.data[idx + 3] = 255;
+      }
+    }
+    actx.putImageData(aImg, 0, 0);
+    hctx.putImageData(hImg, 0, 0);
+    rctx.putImageData(rImg, 0, 0);
+    drawStains(actx, size, size, rand, 18, 12, 10, 8, 0.42, 1.8);
+    drawStains(actx, size, size, rand, 8, 38, 18, 14, 0.25, 1.4);
+
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0x11100e),
+      map: configureTexture(albedo, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(height, 2.2), false, 1, 1),
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: configureTexture(rough, false, 1, 1),
+      roughness: 0.99,
+      metalness: 0.0,
+      envMapIntensity: 0.02,
+      side: THREE.DoubleSide,
+    });
+  });
+}
+
+// Прорисованная текстура жуткого искажённого лица (мягкие провалы глазниц, впалые щёки, теневой рот, без квадратов!)
+export function createCreepyFaceMaterial() {
+  return cached('entityFace', () => {
+    const size = 512;
+    const rand = mulberry32(9119);
+    const fbm = makeNoise2D(96, 9103);
+    const fField = buildFbmField(128, fbm, 4, 5);
+
+    const albedo = document.createElement('canvas');
+    const height = document.createElement('canvas');
+    albedo.width = height.width = size;
+    albedo.height = height.height = size;
+    const actx = albedo.getContext('2d');
+    const hctx = height.getContext('2d');
+    const aImg = actx.createImageData(size, size);
+    const hImg = hctx.createImageData(size, size);
+
+    for (let y = 0; y < size; y++) {
+      const fy = y * 0.25;
+      for (let x = 0; x < size; x++) {
+        const n = sampleFieldBilinear(fField, 128, x * 0.25, fy);
+        const idx = (y * size + x) * 4;
+        const r = 46 + n * 34;
+        const g = 43 + n * 30;
+        const b = 38 + n * 25;
+        aImg.data[idx] = r;
+        aImg.data[idx + 1] = g;
+        aImg.data[idx + 2] = b;
+        aImg.data[idx + 3] = 255;
+        const hv = 135 + n * 58;
+        hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = hv;
+        hImg.data[idx + 3] = 255;
+      }
+    }
+    actx.putImageData(aImg, 0, 0);
+    hctx.putImageData(hImg, 0, 0);
+
+    // Глубокие мягкие асимметричные провалы глазниц (градиент в ЛОКАЛЬНЫХ координатах после translate!)
+    const drawSocket = (cx, cy, rx, ry) => {
+      actx.save();
+      actx.translate(cx, cy);
+      actx.scale(rx / ry, 1);
+      const g = actx.createRadialGradient(0, 0, 2, 0, 0, ry);
+      g.addColorStop(0.0, 'rgba(2, 1, 1, 1.0)');
+      g.addColorStop(0.5, 'rgba(8, 6, 5, 0.96)');
+      g.addColorStop(0.82, 'rgba(22, 18, 15, 0.52)');
+      g.addColorStop(1.0, 'rgba(22, 18, 15, 0)');
+      actx.fillStyle = g;
+      actx.beginPath();
+      actx.arc(0, 0, ry, 0, Math.PI * 2);
+      actx.fill();
+      actx.restore();
+
+      hctx.save();
+      hctx.translate(cx, cy);
+      hctx.scale(rx / ry, 1);
+      const hg = hctx.createRadialGradient(0, 0, 2, 0, 0, ry);
+      hg.addColorStop(0, 'rgba(10, 10, 10, 0.95)');
+      hg.addColorStop(1, 'rgba(10, 10, 10, 0)');
+      hctx.fillStyle = hg;
+      hctx.beginPath();
+      hctx.arc(0, 0, ry, 0, Math.PI * 2);
+      hctx.fill();
+      hctx.restore();
+    };
+    drawSocket(size * 0.455, size * 0.43, 18, 22);
+    drawSocket(size * 0.545, size * 0.435, 17, 20);
+
+    // Впалые щёки и носовая тень
+    drawStains(actx, size, size, rand, 12, 14, 12, 10, 0.35, 1.5);
+    const noseG = actx.createRadialGradient(size * 0.5, size * 0.54, 2, size * 0.5, size * 0.54, 26);
+    noseG.addColorStop(0, 'rgba(8, 6, 5, 0.88)');
+    noseG.addColorStop(1, 'rgba(8, 6, 5, 0)');
+    actx.fillStyle = noseG;
+    actx.fillRect(size * 0.43, size * 0.48, size * 0.14, size * 0.12);
+
+    // Мягкий узкий рваный тёмный рот с морщинами (не круглая дыра!)
+    actx.save();
+    actx.translate(size * 0.5, size * 0.65);
+    actx.scale(0.36, 1.0);
+    const mouthG = actx.createRadialGradient(0, 0, 2, 0, 0, 42);
+    mouthG.addColorStop(0, 'rgba(3, 1, 1, 0.98)');
+    mouthG.addColorStop(0.55, 'rgba(14, 7, 6, 0.86)');
+    mouthG.addColorStop(1, 'rgba(26, 20, 16, 0)');
+    actx.fillStyle = mouthG;
+    actx.beginPath();
+    actx.arc(0, 0, 42, 0, Math.PI * 2);
+    actx.fill();
+    actx.restore();
+
+    // Полосы старых шрамов/трещин кожи и грязь
+    actx.save();
+    actx.strokeStyle = 'rgba(22, 14, 12, 0.55)';
+    for (let i = 0; i < 18; i++) {
+      const sx = size * (0.28 + rand() * 0.44);
+      const sy = size * (0.25 + rand() * 0.52);
+      actx.lineWidth = 0.9 + rand() * 1.4;
+      actx.beginPath();
+      actx.moveTo(sx, sy);
+      actx.lineTo(sx + (rand() - 0.5) * 34, sy + 10 + rand() * 28);
+      actx.stroke();
+    }
+    actx.restore();
+
+    // Едва заметные тусклые блики глубоко в глазах
+    for (const [ex, ey] of [[size * 0.41, size * 0.425], [size * 0.59, size * 0.435]]) {
+      const eg = actx.createRadialGradient(ex, ey, 0, ex, ey, 6);
+      eg.addColorStop(0, 'rgba(155, 148, 132, 0.65)');
+      eg.addColorStop(1, 'rgba(155, 148, 132, 0)');
+      actx.fillStyle = eg;
+      actx.beginPath();
+      actx.arc(ex, ey, 6, 0, Math.PI * 2);
+      actx.fill();
+    }
+
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0x2c2823),
+      map: configureTexture(albedo, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(height, 2.2), false, 1, 1),
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughness: 0.96,
+      metalness: 0.01,
+      envMapIntensity: 0.03,
+    });
+  });
+}
+
+// Чистый, широкий и естественный луч фонарика (без круглых пятен и контрастных колец)
+export function createFlashlightGoboTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, size, size);
+
+  const c = size * 0.5;
+  const grad = ctx.createRadialGradient(c, c, 2, c, c, c * 0.98);
+  grad.addColorStop(0.0, 'rgb(255, 252, 246)');
+  grad.addColorStop(0.42, 'rgb(240, 236, 226)');
+  grad.addColorStop(0.72, 'rgb(172, 166, 154)');
+  grad.addColorStop(0.9, 'rgb(74, 70, 64)');
+  grad.addColorStop(1.0, 'rgb(0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Едва заметная мягкая неоднородность края отражателя
+  const ring = ctx.createRadialGradient(c, c, c * 0.56, c, c, c * 0.78);
+  ring.addColorStop(0.0, 'rgba(255, 248, 228, 0)');
+  ring.addColorStop(0.5, 'rgba(255, 248, 228, 0.055)');
+  ring.addColorStop(1.0, 'rgba(255, 248, 228, 0)');
+  ctx.fillStyle = ring;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Мягкая текстура конуса света под потолочной лампой
+export function createLightConeTexture() {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0.0, 'rgba(255, 250, 232, 0.24)');
+  g.addColorStop(0.35, 'rgba(235, 226, 200, 0.10)');
+  g.addColorStop(1.0, 'rgba(220, 210, 185, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Мягкий ореол вокруг горящей лампы
+export function createLightHaloTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0.0, 'rgba(255, 250, 232, 0.52)');
+  g.addColorStop(0.32, 'rgba(235, 222, 192, 0.18)');
+  g.addColorStop(1.0, 'rgba(220, 206, 175, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Контактная AO-тень под мебелью, ящиками и бочками (убирает ощущение «парящих» объектов)
+export function createContactShadowTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  g.addColorStop(0.0, 'rgba(0, 0, 0, 0.72)');
+  g.addColorStop(0.55, 'rgba(0, 0, 0, 0.36)');
+  g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
+
+// Периметральный градиент AO вдоль стыка стена-пол и стена-потолок (v=0 — край стены, v=1 — открытое пространство)
+export function createEdgeAOTexture() {
+  return cached('edgeAO', () => {
+    const w = 8;
+    const h = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      // Экспоненциальное затухание от стыка (v=0) к центру коридора (v=1)
+      const t = 1 - y / (h - 1);
+      const alpha = Math.round(Math.pow(t, 2.15) * 195);
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        img.data[idx] = 0;
+        img.data[idx + 1] = 0;
+        img.data[idx + 2] = 0;
+        img.data[idx + 3] = alpha;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  });
+}
+
+// Неравномерная декаль масляного/влажного пятна для разбивки повторяющейся плитки пола
+export function createFloorGrimeTexture() {
+  return cached('floorGrime', () => {
+    const size = 256;
+    const fbm = makeNoise2D(64, 8821);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x / size - 0.5) * 2;
+        const dy = (y / size - 0.5) * 2;
+        const r = Math.hypot(dx, dy);
+        const n = fbm(x / size, y / size, 4, 4);
+        const mask = Math.max(0, 1 - (r + (n - 0.5) * 0.65) / 0.88);
+        const alpha = Math.round(Math.pow(mask, 1.8) * 165);
+        const idx = (y * size + x) * 4;
+        img.data[idx] = 14 + Math.round(n * 12);
+        img.data[idx + 1] = 13 + Math.round(n * 10);
+        img.data[idx + 2] = 10 + Math.round(n * 8);
+        img.data[idx + 3] = alpha;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
+}

@@ -1,0 +1,9 @@
+﻿node_modules/
+dist/
+*.log
+.DS_Store
+*.apk
+*.apk.idsig
+*.keystore
+android-apk/build/
+android-apk/assets/www/
