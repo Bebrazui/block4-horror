@@ -472,7 +472,7 @@ export function buildLevel(scene, stage = 1) {
   const levelGroup = new THREE.Group();
   scene.add(levelGroup);
 
-  const { wallMat, wallAltMat, wallCleanMat, wallStencilMat, wallPlasterMat, wallHazardMat } = createWallMaterials();
+  const { wallMat, wallAltMat, wallCleanMat, wallStencilMat } = createWallMaterials();
   const floorMat = createFloorMaterial();
   const ceilMat = createCeilingMaterial();
   const metalMat = createRustMetalMaterial([70, 68, 63]);
@@ -659,9 +659,9 @@ export function buildLevel(scene, stage = 1) {
 
   const stencilTargets = new Set(['2,0', '6,4', '10,4', '4,8', '10,8']);
 
-  // Списки матриц для InstancedMesh статичных стен, пола и потолка (6 вариаций стен!)
-  const wallBuckets = { mat: [], alt: [], clean: [], stencil: [], plaster: [], hazard: [] };
-  const wallColorBuckets = { mat: [], alt: [], clean: [], stencil: [], plaster: [], hazard: [] };
+  // Списки матриц для InstancedMesh статичных стен (основная с болтами, её вариация, чистая + рандом тона)
+  const wallBuckets = { mat: [], alt: [], clean: [], stencil: [] };
+  const wallColorBuckets = { mat: [], alt: [], clean: [], stencil: [] };
   const floorMatrices = [];
   const floorColors = [];
   const ceilMatrices = [];
@@ -995,18 +995,14 @@ export function buildLevel(scene, stage = 1) {
         // На обеих главах оставляем тайл (12, 9) под единую проходимую кабину лифта (бесшовный подъём без экрана перехода)
         if (c === 12 && r === 9) continue;
         const useStencil = stencilTargets.has(`${c},${r}`);
-        const pickVar = (c * 7 + r * 13) % 6;
+        const pickVar = (c * 7 + r * 13) % 4;
         const baseMat = useStencil
           ? wallStencilMat
           : pickVar === 0
             ? wallMat
             : pickVar === 1
               ? wallAltMat
-              : pickVar === 2
-                ? wallCleanMat
-                : pickVar === 3 || pickVar === 4
-                  ? wallPlasterMat
-                  : wallHazardMat;
+              : wallCleanMat;
 
         const damagedCorners = [];
         if (!useStencil) {
@@ -1023,15 +1019,13 @@ export function buildLevel(scene, stage = 1) {
         } else {
           tmpMat.makeTranslation(wx, WALL_H * 0.5, wz);
           const vHash = ((c * 31 + r * 47 + stage * 13) % 100) / 100;
-          const tone = 0.88 + vHash * 0.17;
-          const warm = 0.96 + (((c * 17 + r * 29) % 100) / 100) * 0.08;
+          const tone = 0.86 + vHash * 0.21;
+          const warm = 0.94 + (((c * 17 + r * 29) % 100) / 100) * 0.11;
           const wc = new THREE.Color(tone * warm, tone, tone * (2 - warm));
           if (useStencil) { wallBuckets.stencil.push(tmpMat.clone()); wallColorBuckets.stencil.push(wc); }
           else if (pickVar === 0) { wallBuckets.mat.push(tmpMat.clone()); wallColorBuckets.mat.push(wc); }
           else if (pickVar === 1) { wallBuckets.alt.push(tmpMat.clone()); wallColorBuckets.alt.push(wc); }
-          else if (pickVar === 2) { wallBuckets.clean.push(tmpMat.clone()); wallColorBuckets.clean.push(wc); }
-          else if (pickVar === 3 || pickVar === 4) { wallBuckets.plaster.push(tmpMat.clone()); wallColorBuckets.plaster.push(wc); }
-          else { wallBuckets.hazard.push(tmpMat.clone()); wallColorBuckets.hazard.push(wc); }
+          else { wallBuckets.clean.push(tmpMat.clone()); wallColorBuckets.clean.push(wc); }
         }
 
         const box = {
@@ -1304,8 +1298,6 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(wallGeo, getAOWallMat(wallAltMat), wallBuckets.alt, true, wallColorBuckets.alt);
   makeInstanced(wallGeo, getAOWallMat(wallCleanMat), wallBuckets.clean, true, wallColorBuckets.clean);
   makeInstanced(wallGeo, getAOWallMat(wallStencilMat), wallBuckets.stencil, true, wallColorBuckets.stencil);
-  makeInstanced(wallGeo, getAOWallMat(wallPlasterMat), wallBuckets.plaster, true, wallColorBuckets.plaster);
-  makeInstanced(wallGeo, getAOWallMat(wallHazardMat), wallBuckets.hazard, true, wallColorBuckets.hazard);
   makeInstanced(floorGeo, floorMat, floorMatrices, true, floorColors);
   makeInstanced(ceilGeo, ceilMat, ceilMatrices, false, ceilColors);
   makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
@@ -2636,7 +2628,7 @@ export function buildLevel(scene, stage = 1) {
       placeGeo(makeWorldBoxGeo(sideW, WALL_H, 0.24, 1.8), doorTileX + dOpenW * 0.5 + sideW * 0.5, WALL_H * 0.5, doorTileZ),
       placeGeo(makeWorldBoxGeo(dOpenW, WALL_H - dOpenH, 0.24, 1.8), doorTileX, dOpenH + (WALL_H - dOpenH) * 0.5, doorTileZ),
     ];
-    levelGroup.add(new THREE.Mesh(mergeGeoList(officeWallParts), wallPlasterMat));
+    levelGroup.add(new THREE.Mesh(mergeGeoList(officeWallParts), wallCleanMat));
     // Внутренняя отделка перегородки с дверью (со стороны офиса — офисные панели!)
     const innerL = new THREE.Mesh(new THREE.PlaneGeometry(sideW, WALL_H), officeWallMat);
     innerL.position.set(doorTileX - dOpenW * 0.5 - sideW * 0.5, WALL_H * 0.5, doorTileZ - 0.125);
