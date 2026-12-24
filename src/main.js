@@ -75,6 +75,8 @@ const btnControlsBack = document.getElementById('btn-controls-back');
 const btnSettings = document.getElementById('btn-settings');
 const btnSettingsBack = document.getElementById('btn-settings-back');
 const btnRestart = document.getElementById('btn-restart');
+const btnToMenu = document.getElementById('btn-to-menu');
+const btnEndMenu = document.getElementById('btn-end-menu');
 
 const optSensitivity = document.getElementById('opt-sensitivity');
 const valSensitivity = document.getElementById('val-sensitivity');
@@ -1140,6 +1142,7 @@ function loadSave(slotId) {
     hud.classList.remove('hidden');
     btnStartText.textContent = 'Продолжить';
     btnRestart.classList.remove('hidden');
+    if (btnToMenu) btnToMenu.classList.remove('hidden');
     showMenuSubPanel('main');
     requestLock();
   }, 220, 300);
@@ -1250,8 +1253,33 @@ function pauseGame() {
   menuSubtitle.textContent = `${CHAPTERS[game.stage].title} · ${CHAPTERS[game.stage].subtitle}`;
   btnStartText.textContent = 'Продолжить';
   btnRestart.classList.remove('hidden');
+  if (btnToMenu) btnToMenu.classList.remove('hidden');
   showMenuSubPanel('main');
   menuScreen.classList.remove('hidden');
+}
+
+function returnToMainMenu() {
+  fadeTransition(() => {
+    resetGameState();
+    game.hasStarted = false;
+    game.phase = 'menu';
+    window.__block4Playing = false;
+    keys.clear();
+    resetTouchState();
+    if (document.pointerLockElement === canvas) {
+      try { document.exitPointerLock(); } catch {}
+    }
+    audio.setPaused(true);
+    hud.classList.add('hidden');
+    endScreen.classList.add('hidden');
+    menuTitle.textContent = 'Блок 4';
+    menuSubtitle.textContent = 'Подземный технический ярус';
+    btnStartText.textContent = 'Новая игра';
+    btnRestart.classList.add('hidden');
+    if (btnToMenu) btnToMenu.classList.add('hidden');
+    showMenuSubPanel('main');
+    menuScreen.classList.remove('hidden');
+  }, 220, 280);
 }
 
 function openNote(noteId) {
@@ -1672,6 +1700,9 @@ btnRetry.addEventListener('click', () => {
     startGame();
   }, 220, 280);
 });
+
+if (btnToMenu) btnToMenu.addEventListener('click', returnToMainMenu);
+if (btnEndMenu) btnEndMenu.addEventListener('click', returnToMainMenu);
 
 if (optGamma) {
   optGamma.addEventListener('input', () => applyGamma(parseFloat(optGamma.value)));

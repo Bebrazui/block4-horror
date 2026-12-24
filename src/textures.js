@@ -1690,54 +1690,247 @@ export function createHazardDoorMaterial() {
 function _createHazardDoorMaterial() {
   const size = 512;
   const rand = mulberry32(6012);
+  const fbm = makeNoise2D(64, 6012);
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  const height = document.createElement('canvas');
+  const rough = document.createElement('canvas');
+  const metal = document.createElement('canvas');
+  canvas.width = height.width = rough.width = metal.width = size;
+  canvas.height = height.height = rough.height = metal.height = size;
   const ctx = canvas.getContext('2d');
+  const hctx = height.getContext('2d');
+  const rctx = rough.getContext('2d');
+  const mctx = metal.getContext('2d');
 
-  ctx.fillStyle = '#33322f';
-  ctx.fillRect(0, 0, size, size);
+  // Базовая потёртая эмаль с мелкой горизонтальной шлифовкой, ржавчиной и сколами по низу
+  const aImg = ctx.createImageData(size, size);
+  const hImg = hctx.createImageData(size, size);
+  const rImg = rctx.createImageData(size, size);
+  const mImg = mctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const brush = (rand() - 0.5) * 7;
+    const bottomWear = Math.max(0, (v - 0.72) / 0.28);
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const n = fbm(u, v, 5, 5);
+      const nf = fbm(u + 0.37, v + 0.19, 4, 14);
+      const rustMask = Math.max(0, (n - 0.56) * 2.2 + bottomWear * 0.48 * nf);
+      const edgeDist = Math.min(u, 1 - u, Math.abs(u - 0.5), v, 1 - v);
+      const edgeWear = Math.max(0, 1 - edgeDist / 0.04) * nf;
 
+      let r = 56 + (n - 0.5) * 20 + (nf - 0.5) * 14 + brush * 0.6;
+      let g = 58 + (n - 0.5) * 18 + (nf - 0.5) * 12 + brush * 0.6;
+      let b = 52 + (n - 0.5) * 16 + (nf - 0.5) * 10 + brush * 0.5;
+      r = r * (1 - rustMask * 0.65) + 92 * rustMask * 0.65 + edgeWear * 26;
+      g = g * (1 - rustMask * 0.65) + 46 * rustMask * 0.65 + edgeWear * 22;
+      b = b * (1 - rustMask * 0.65) + 28 * rustMask * 0.65 + edgeWear * 18;
+
+      const idx = (y * size + x) * 4;
+      aImg.data[idx] = Math.max(18, Math.min(180, r));
+      aImg.data[idx + 1] = Math.max(18, Math.min(175, g));
+      aImg.data[idx + 2] = Math.max(16, Math.min(165, b));
+      aImg.data[idx + 3] = 255;
+
+      const hv = Math.max(0, Math.min(255, Math.round(135 + (nf - 0.5) * 45 + brush * 2 - rustMask * 40)));
+      hImg.data[idx] = hImg.data[idx + 1] = hImg.data[idx + 2] = hv;
+      hImg.data[idx + 3] = 255;
+
+      const rv = Math.max(95, Math.min(250, Math.round(156 + rustMask * 80 - edgeWear * 42)));
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const mv = Math.max(40, Math.min(220, Math.round(165 - rustMask * 95 + edgeWear * 45)));
+      mImg.data[idx] = mImg.data[idx + 1] = mImg.data[idx + 2] = mv;
+      mImg.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(aImg, 0, 0);
+  hctx.putImageData(hImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+  mctx.putImageData(mImg, 0, 0);
+
+  // Утопленные филёнки и ряды заклёпок на обеих створках
+  for (const [px, pw] of [[24, 212], [276, 212]]) {
+    ctx.strokeStyle = 'rgba(18, 18, 16, 0.72)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(px, 26, pw, size - 52);
+    hctx.strokeStyle = '#383838';
+    hctx.lineWidth = 5;
+    hctx.strokeRect(px, 26, pw, size - 52);
+    ctx.strokeStyle = 'rgba(130, 128, 118, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px + 4, 30, pw - 8, size - 60);
+
+    for (let ry = 42; ry < size - 36; ry += 42) {
+      for (const rx of [px + 12, px + pw - 12]) {
+        ctx.fillStyle = 'rgba(20, 19, 17, 0.65)';
+        ctx.beginPath();
+        ctx.arc(rx, ry + 1, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(105, 102, 92, 0.58)';
+        ctx.beginPath();
+        ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        hctx.fillStyle = '#ececec';
+        hctx.beginPath();
+        hctx.arc(rx, ry, 3, 0, Math.PI * 2);
+        hctx.fill();
+      }
+    }
+  }
+
+  // Затёртая предупреждающая полоса
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, size * 0.72, size, size * 0.14);
+  ctx.rect(18, size * 0.72, size - 36, size * 0.13);
   ctx.clip();
-  ctx.fillStyle = '#1b1a18';
-  ctx.fillRect(0, size * 0.72, size, size * 0.14);
-  ctx.fillStyle = '#8b6f39';
+  ctx.fillStyle = '#191917';
+  ctx.fillRect(18, size * 0.72, size - 36, size * 0.13);
+  ctx.fillStyle = '#8b6d34';
   for (let x = -size; x < size * 2; x += 44) {
     ctx.beginPath();
     ctx.moveTo(x, size * 0.72);
     ctx.lineTo(x + 22, size * 0.72);
-    ctx.lineTo(x - 16, size * 0.86);
-    ctx.lineTo(x - 38, size * 0.86);
+    ctx.lineTo(x - 16, size * 0.85);
+    ctx.lineTo(x - 38, size * 0.85);
     ctx.closePath();
     ctx.fill();
   }
   ctx.restore();
+  drawStains(ctx, size, size, rand, 18, 22, 18, 16, 0.52, 1.9);
 
-  ctx.fillStyle = '#121210';
-  ctx.fillRect(size * 0.495, 0, size * 0.01, size);
+  // Резиновый уплотнительный стык двух створок по центру
+  ctx.fillStyle = '#0e0f0e';
+  ctx.fillRect(size * 0.486, 0, size * 0.028, size);
+  ctx.fillStyle = 'rgba(85, 84, 78, 0.32)';
+  ctx.fillRect(size * 0.498, 0, 2, size);
+  hctx.fillStyle = '#161616';
+  hctx.fillRect(size * 0.486, 0, size * 0.028, size);
+  rctx.fillStyle = '#efefef';
+  rctx.fillRect(size * 0.486, 0, size * 0.028, size);
+  mctx.fillStyle = '#0f0f0f';
+  mctx.fillRect(size * 0.486, 0, size * 0.028, size);
 
-  ctx.fillStyle = '#141716';
-  ctx.fillRect(size * 0.18, size * 0.24, size * 0.22, size * 0.26);
-  ctx.fillRect(size * 0.60, size * 0.24, size * 0.22, size * 0.26);
-  ctx.strokeStyle = '#4e4b45';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(size * 0.18, size * 0.24, size * 0.22, size * 0.26);
-  ctx.strokeRect(size * 0.60, size * 0.24, size * 0.22, size * 0.26);
+  // Армированные смотровые окна с диагональной проволочной сеткой
+  for (const wx of [size * 0.17, size * 0.59]) {
+    const wy = size * 0.25;
+    const ww = size * 0.24;
+    const wh = size * 0.25;
+    const g = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+    g.addColorStop(0, '#101516');
+    g.addColorStop(0.5, '#192224');
+    g.addColorStop(1, '#090b0c');
+    ctx.fillStyle = g;
+    ctx.fillRect(wx, wy, ww, wh);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(wx, wy, ww, wh);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(130, 138, 134, 0.22)';
+    ctx.lineWidth = 1.2;
+    for (let d = -wh; d < ww + wh; d += 14) {
+      ctx.beginPath();
+      ctx.moveTo(wx + d, wy);
+      ctx.lineTo(wx + d - wh * 0.7, wy + wh);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(wx + d, wy);
+      ctx.lineTo(wx + d + wh * 0.7, wy + wh);
+      ctx.stroke();
+    }
+    ctx.restore();
+    rctx.fillStyle = '#3c3c3c';
+    rctx.fillRect(wx, wy, ww, wh);
+    mctx.fillStyle = '#262626';
+    mctx.fillRect(wx, wy, ww, wh);
+    hctx.fillStyle = '#202020';
+    hctx.fillRect(wx, wy, ww, wh);
+    ctx.strokeStyle = '#4c4a42';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(wx, wy, ww, wh);
+  }
 
-  ctx.fillStyle = 'rgba(205, 198, 180, 0.58)';
-  ctx.font = 'bold 42px monospace';
+  // Трафаретная надпись с перемычками (в стиле стен бункера)
+  ctx.save();
+  ctx.fillStyle = 'rgba(202, 194, 174, 0.62)';
+  ctx.font = 'bold 46px "Courier New", monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('ЛИФТ', size * 0.5, size * 0.14);
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ЛИФТ', size * 0.5, size * 0.145);
+  ctx.font = 'bold 20px "Courier New", monospace';
+  ctx.fillStyle = 'rgba(186, 176, 152, 0.48)';
+  ctx.fillText('№ 2', size * 0.5, size * 0.205);
+  ctx.fillStyle = 'rgba(54, 54, 49, 0.65)';
+  ctx.fillRect(size * 0.39, size * 0.142, size * 0.22, 2.2);
+  ctx.restore();
 
   drawStains(ctx, size, size, rand, 24, 18, 16, 14, 0.42, 1.8);
-  drawStains(ctx, size, size, rand, 12, 74, 38, 18, 0.25, 1.5);
+  for (let s = 0; s < 35; s++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const len = 10 + rand() * 34;
+    ctx.strokeStyle = `rgba(145, 142, 132, ${0.08 + rand() * 0.12})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (rand() - 0.5) * 6, sy + len);
+    ctx.stroke();
+  }
 
   return new THREE.MeshStandardMaterial({
     map: configureTexture(canvas, true, 1, 1),
-    roughness: 0.6,
-    metalness: 0.8,
+    bumpMap: configureTexture(height, false, 1, 1),
+    bumpScale: 0.032,
+    roughnessMap: configureTexture(rough, false, 1, 1),
+    metalnessMap: configureTexture(metal, false, 1, 1),
+    roughness: 0.86,
+    metalness: 0.78,
+    envMapIntensity: 0.22,
+  });
+}
+
+// Лицевая пластина пульта вызова лифта
+export function createCallPanelMaterial() {
+  return cached('callPanel', () => {
+    const w = 128;
+    const h = 256;
+    const rand = mulberry32(6401);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#2d302d';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#181a18';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.strokeStyle = 'rgba(130, 128, 118, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = 'rgba(198, 190, 170, 0.72)';
+    ctx.font = 'bold 18px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ВЫЗОВ', w * 0.5, 42);
+    ctx.strokeStyle = 'rgba(186, 176, 152, 0.58)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, 78);
+    ctx.lineTo(w * 0.5, 58);
+    ctx.moveTo(w * 0.5 - 10, 68);
+    ctx.lineTo(w * 0.5, 58);
+    ctx.lineTo(w * 0.5 + 10, 68);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(165, 156, 138, 0.45)';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText('БЛ.4-02', w * 0.5, h - 22);
+    drawStains(ctx, w, h, rand, 10, 22, 18, 12, 0.36, 1.4);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.72,
+      metalness: 0.55,
+      envMapIntensity: 0.16,
+    });
   });
 }
 
