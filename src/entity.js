@@ -269,9 +269,20 @@ export class StalkerEntity {
     const dz = playerPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
 
+    const closedDoors = playerState.officeDoors ? playerState.officeDoors.filter((od) => !od.open && od.closedCollider && !od.closedCollider.disabled) : [];
+    const hitsClosedDoor = (x, z, padX = 0.05, padZ = 0.22) => {
+      for (let i = 0; i < closedDoors.length; i++) {
+        const b = closedDoors[i].closedCollider;
+        // Дверной проём офиса занимает всю ширину стены тайла для «Эхо» (боковые простенки тоже непроходимы)
+        if (x >= b.minX - 1.25 - padX && x <= b.maxX + 1.25 + padX && z >= b.minZ - padZ && z <= b.maxZ + padZ) {
+          return true;
+        }
+      }
+      return false;
+    };
     const isSolidAt = (x, z) => {
       const t = worldToTile(x, z);
-      return !isWalkable(t.col, t.row);
+      return !isWalkable(t.col, t.row) || hitsClosedDoor(x, z, 0, 0.08);
     };
 
     // Если игрок спрятался в шкафу с выключенным фонарём — «Эхо» теряет след и проходит мимо
@@ -383,10 +394,19 @@ export class StalkerEntity {
       } else {
         const vx = tx / tdist;
         const vz = tz / tdist;
-        this.pos.x += vx * speed * dt;
-        this.pos.z += vz * speed * dt;
-        this.moving = true;
-        this.yaw = Math.atan2(vx, vz);
+        const nx = this.pos.x + vx * speed * dt;
+        const nz = this.pos.z + vz * speed * dt;
+        if (!hitsClosedDoor(nx, nz, 0.12, 0.28)) {
+          this.pos.x = nx;
+          this.pos.z = nz;
+          this.moving = true;
+          this.yaw = Math.atan2(vx, vz);
+        } else {
+          // Упёрлось в закрытую дверь офиса: не проходит сквозь и быстрее теряет след
+          this.path = [];
+          this.memoryTimer -= dt * 2.2;
+          this.huntTimer -= dt * 1.8;
+        }
       }
     }
 

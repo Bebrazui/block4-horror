@@ -30,6 +30,9 @@ import {
   createCabinPanelMaterial,
   createDiamondPlateMaterial,
   createEmergencyPhoneMaterial,
+  createNoticeBoardMaterial,
+  createOfficeSignMaterial,
+  createOfficeDoorMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -40,7 +43,7 @@ const MAPS = {
   1: [
     '#############',
     '#...#...#...#',
-    '#...#.#...#.#',
+    '#...#.#.#.###',
     '#.#...#.#...#',
     '#.#.###.#.###',
     '#...#...#...#',
@@ -462,7 +465,7 @@ export function buildLevel(scene, stage = 1) {
   const levelGroup = new THREE.Group();
   scene.add(levelGroup);
 
-  const { wallMat, wallAltMat, wallCleanMat, wallStencilMat } = createWallMaterials();
+  const { wallMat, wallAltMat, wallCleanMat, wallStencilMat, wallPlasterMat, wallHazardMat } = createWallMaterials();
   const floorMat = createFloorMaterial();
   const ceilMat = createCeilingMaterial();
   const metalMat = createRustMetalMaterial([70, 68, 63]);
@@ -546,6 +549,8 @@ export function buildLevel(scene, stage = 1) {
   const interactables = [];
   const sensors = [];
   const lockers = [];
+  const officeDoors = [];
+  const officeDisposableMats = [];
   const patrolTiles = [];
 
   // Слияние статичной геометрии одного материала (режет draw calls в разы, удаляет исходные буферы)
@@ -647,9 +652,9 @@ export function buildLevel(scene, stage = 1) {
 
   const stencilTargets = new Set(['2,0', '6,4', '10,4', '4,8', '10,8']);
 
-  // Списки матриц для InstancedMesh статичных стен, пола и потолка (срезает ~230 draw calls!)
-  const wallBuckets = { mat: [], alt: [], clean: [], stencil: [] };
-  const wallColorBuckets = { mat: [], alt: [], clean: [], stencil: [] };
+  // Списки матриц для InstancedMesh статичных стен, пола и потолка (6 вариаций стен!)
+  const wallBuckets = { mat: [], alt: [], clean: [], stencil: [], plaster: [], hazard: [] };
+  const wallColorBuckets = { mat: [], alt: [], clean: [], stencil: [], plaster: [], hazard: [] };
   const floorMatrices = [];
   const floorColors = [];
   const ceilMatrices = [];
@@ -983,14 +988,18 @@ export function buildLevel(scene, stage = 1) {
         // На обеих главах оставляем тайл (12, 9) под единую проходимую кабину лифта (бесшовный подъём без экрана перехода)
         if (c === 12 && r === 9) continue;
         const useStencil = stencilTargets.has(`${c},${r}`);
-        const pickVar = (c * 7 + r * 13) % 4;
+        const pickVar = (c * 7 + r * 13) % 6;
         const baseMat = useStencil
           ? wallStencilMat
           : pickVar === 0
             ? wallMat
             : pickVar === 1
               ? wallAltMat
-              : wallCleanMat;
+              : pickVar === 2
+                ? wallCleanMat
+                : pickVar === 3 || pickVar === 4
+                  ? wallPlasterMat
+                  : wallHazardMat;
 
         const damagedCorners = [];
         if (!useStencil) {
@@ -1013,7 +1022,9 @@ export function buildLevel(scene, stage = 1) {
           if (useStencil) { wallBuckets.stencil.push(tmpMat.clone()); wallColorBuckets.stencil.push(wc); }
           else if (pickVar === 0) { wallBuckets.mat.push(tmpMat.clone()); wallColorBuckets.mat.push(wc); }
           else if (pickVar === 1) { wallBuckets.alt.push(tmpMat.clone()); wallColorBuckets.alt.push(wc); }
-          else { wallBuckets.clean.push(tmpMat.clone()); wallColorBuckets.clean.push(wc); }
+          else if (pickVar === 2) { wallBuckets.clean.push(tmpMat.clone()); wallColorBuckets.clean.push(wc); }
+          else if (pickVar === 3 || pickVar === 4) { wallBuckets.plaster.push(tmpMat.clone()); wallColorBuckets.plaster.push(wc); }
+          else { wallBuckets.hazard.push(tmpMat.clone()); wallColorBuckets.hazard.push(wc); }
         }
 
         const box = {
@@ -1047,9 +1058,11 @@ export function buildLevel(scene, stage = 1) {
         ceilMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
         ceilColors.push(new THREE.Color(cAO, cAO, cAO * 1.02));
 
-        // Стальные дверные рамы с перемычкой и порогом в узких коридорах (не пересекаем лампы и лифт)
+        // Стальные дверные рамы (не пересекаем лампы, лифт, дверь офиса, трафареты и кабели!)
         const isLampTile = lampTileSet.has(`${c},${r}`);
-        const isNotDoorZone = !(c === 1 && r === 1) && !(c === 11 && r === 9) && !isLampTile;
+        const isOfficeDoorTile = stage === 1 && c === 9 && r === 2;
+        const hasStencilNorth = !isWalkable(c, r - 1) && stencilTargets.has(`${c},${r - 1}`);
+        const isNotDoorZone = !(c === 1 && r === 1) && !(c === 11 && r === 9) && !isLampTile && !isOfficeDoorTile;
         const narrowNS = !isWalkable(c - 1, r) && !isWalkable(c + 1, r) && isWalkable(c, r - 1) && isWalkable(c, r + 1);
         const narrowEW = !isWalkable(c, r - 1) && !isWalkable(c, r + 1) && isWalkable(c - 1, r) && isWalkable(c + 1, r);
         let placedArch = false;
@@ -1059,7 +1072,7 @@ export function buildLevel(scene, stage = 1) {
           pushTr(trimBuckets.archLintelNS, wx, WALL_H - 0.28, wz);
           pushTr(trimBuckets.archSillNS, wx, 0.01, wz);
           placedArch = true;
-        } else if (isNotDoorZone && narrowEW && (c + r + stage) % 3 === 0) {
+        } else if (isNotDoorZone && !hasStencilNorth && narrowEW && (c + r + stage) % 3 === 0) {
           pushTr(trimBuckets.archJamb, wx, WALL_H * 0.5, wz - (TILE * 0.5 - 0.14));
           pushTr(trimBuckets.archJamb, wx, WALL_H * 0.5, wz + (TILE * 0.5 - 0.14));
           pushTr(trimBuckets.archLintelEW, wx, WALL_H - 0.28, wz);
@@ -1182,8 +1195,8 @@ export function buildLevel(scene, stage = 1) {
           pushTr(trimBuckets.foot, cx, 0.12, cz);
         }
 
-        // Провода ТОЛЬКО между двумя реальными клеммными коробками с сальниками (не из пустоты!)
-        if ((c + r) % 2 === 1 && !isWalkable(c, r - 1)) {
+        // Провода ТОЛЬКО между реальными клеммными коробками и НЕ сквозь дверные арки!
+        if (!placedArch && !isOfficeDoorTile && (c + r) % 2 === 1 && !isWalkable(c, r - 1)) {
           const zWall = wz - TILE * 0.5;
           const xLeft = wx - 1.15;
           const xRight = wx + 1.15;
@@ -1275,6 +1288,8 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(wallGeo, getAOWallMat(wallAltMat), wallBuckets.alt, true, wallColorBuckets.alt);
   makeInstanced(wallGeo, getAOWallMat(wallCleanMat), wallBuckets.clean, true, wallColorBuckets.clean);
   makeInstanced(wallGeo, getAOWallMat(wallStencilMat), wallBuckets.stencil, true, wallColorBuckets.stencil);
+  makeInstanced(wallGeo, getAOWallMat(wallPlasterMat), wallBuckets.plaster, true, wallColorBuckets.plaster);
+  makeInstanced(wallGeo, getAOWallMat(wallHazardMat), wallBuckets.hazard, true, wallColorBuckets.hazard);
   makeInstanced(floorGeo, floorMat, floorMatrices, true, floorColors);
   makeInstanced(ceilGeo, ceilMat, ceilMatrices, false, ceilColors);
   makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
@@ -2513,6 +2528,108 @@ export function buildLevel(scene, stage = 1) {
     // 2 сюжетные записки в Главе 1 (лежат на тех же пристеночных столиках)
     createNotePickup(11, 1, 'n1', true, 0, 0, -1.18);
     createNotePickup(1, 9, 'n2', true, Math.PI, 0, 1.18);
+
+    // Особая комната на 1-м этаже: Офис дежурного 104 (тайлы 9..11, 1) с закрывающейся дверью на (9, 2)!
+    const doorTileX = 9 * TILE;
+    const doorTileZ = 2 * TILE;
+    const dOpenW = 1.24;
+    const dOpenH = 2.28;
+    const sideW = (TILE - dOpenW) * 0.5;
+    const officeWallParts = [
+      placeGeo(makeWorldBoxGeo(sideW, WALL_H, 0.24, 1.8), doorTileX - dOpenW * 0.5 - sideW * 0.5, WALL_H * 0.5, doorTileZ),
+      placeGeo(makeWorldBoxGeo(sideW, WALL_H, 0.24, 1.8), doorTileX + dOpenW * 0.5 + sideW * 0.5, WALL_H * 0.5, doorTileZ),
+      placeGeo(makeWorldBoxGeo(dOpenW, WALL_H - dOpenH, 0.24, 1.8), doorTileX, dOpenH + (WALL_H - dOpenH) * 0.5, doorTileZ),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(officeWallParts), wallPlasterMat));
+    // Стальная коробка двери + табличка ДЕЖУРНЫЙ · 104
+    const frameParts = [
+      placeGeo(new THREE.BoxGeometry(0.10, dOpenH + 0.08, 0.28), doorTileX - dOpenW * 0.5 - 0.03, dOpenH * 0.5, doorTileZ),
+      placeGeo(new THREE.BoxGeometry(0.10, dOpenH + 0.08, 0.28), doorTileX + dOpenW * 0.5 + 0.03, dOpenH * 0.5, doorTileZ),
+      placeGeo(new THREE.BoxGeometry(dOpenW + 0.16, 0.10, 0.28), doorTileX, dOpenH + 0.04, doorTileZ),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(frameParts), darkTrimMat));
+    const officeSignMat = createOfficeSignMaterial();
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.21), officeSignMat);
+    signMesh.position.set(doorTileX, dOpenH + 0.24, doorTileZ + 0.13);
+    levelGroup.add(signMesh);
+
+    // Коллайдеры боковых простенков двери офиса (герметично прилегают к (8,2) и (10,2))
+    colliders.push(
+      { minX: doorTileX - TILE * 0.5, maxX: doorTileX - dOpenW * 0.5, minZ: doorTileZ - 0.14, maxZ: doorTileZ + 0.14 },
+      { minX: doorTileX + dOpenW * 0.5, maxX: doorTileX + TILE * 0.5, minZ: doorTileZ - 0.14, maxZ: doorTileZ + 0.14 }
+    );
+    const doorClosedBox = { minX: doorTileX - dOpenW * 0.5, maxX: doorTileX + dOpenW * 0.5, minZ: doorTileZ - 0.1, maxZ: doorTileZ + 0.1, disabled: false };
+    colliders.push(doorClosedBox);
+
+    // Петлевая закрывающаяся дверь офиса (открывается внутрь на север)
+    const officePivot = new THREE.Group();
+    officePivot.position.set(doorTileX - dOpenW * 0.5 + 0.02, 0, doorTileZ);
+    const officeDoorMat = createOfficeDoorMaterial();
+    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(dOpenW - 0.04, dOpenH - 0.02, 0.065), officeDoorMat);
+    doorLeaf.position.set((dOpenW - 0.04) * 0.5, dOpenH * 0.5, 0);
+    doorLeaf.castShadow = true;
+    doorLeaf.receiveShadow = true;
+    officePivot.add(doorLeaf);
+    // Ручки с обеих сторон
+    const handleBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.15), brassMat);
+    handleBar.position.set(dOpenW - 0.18, 1.06, 0);
+    officePivot.add(handleBar);
+    levelGroup.add(officePivot);
+
+    const officeDoorObj = {
+      type: 'office_door',
+      id: 'off104',
+      pivot: officePivot,
+      open: false,
+      openProgress: 0,
+      closedCollider: doorClosedBox,
+      hitPos: new THREE.Vector3(doorTileX, 1.25, doorTileZ),
+      radius: 1.5,
+    };
+    officeDoors.push(officeDoorObj);
+    interactables.push(officeDoorObj);
+
+    // Интерьер офиса (10, 1): рабочий стол, лампа, стул, пробковая доска
+    const deskX = 10 * TILE;
+    const deskZ = 1 * TILE - 1.15;
+    const officeDesk = createSmallTable(deskX, deskZ, propMats, 0, 0.78, 1.48, 0.68);
+    levelGroup.add(officeDesk.group);
+    colliders.push({ minX: deskX - 0.74, maxX: deskX + 0.74, minZ: deskZ - 0.34, maxZ: deskZ + 0.34 });
+    // Разбросанные бумаги и тёплая настольная лампа
+    const paper = createNoteMesh(deskX - 0.35, deskZ + 0.06, officeDesk.topY + 0.005, 0.22, notePaperMat);
+    levelGroup.add(paper);
+    const deskLampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.03, 12), darkMetalMat);
+    deskLampBase.position.set(deskX + 0.44, officeDesk.topY + 0.015, deskZ - 0.12);
+    levelGroup.add(deskLampBase);
+    const deskLampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 8), darkMetalMat);
+    deskLampStem.position.set(deskX + 0.44, officeDesk.topY + 0.18, deskZ - 0.12);
+    levelGroup.add(deskLampStem);
+    const deskLampShadeMat = new THREE.MeshStandardMaterial({ color: 0x3b4436, roughness: 0.6, side: THREE.DoubleSide });
+    const deskLampShade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 14, 1, true), deskLampShadeMat);
+    deskLampShade.position.set(deskX + 0.40, officeDesk.topY + 0.34, deskZ - 0.08);
+    deskLampShade.rotation.z = 0.22;
+    levelGroup.add(deskLampShade);
+    const deskLight = new THREE.PointLight(0xd4b27c, 1.65, 5.2, 1.6);
+    deskLight.position.set(deskX + 0.36, officeDesk.topY + 0.32, deskZ - 0.02);
+    levelGroup.add(deskLight);
+    // Офисный стул
+    const chairParts = [
+      placeGeo(new THREE.BoxGeometry(0.42, 0.04, 0.42), deskX - 0.1, 0.46, deskZ + 0.62),
+      placeGeo(new THREE.BoxGeometry(0.42, 0.42, 0.04), deskX - 0.1, 0.72, deskZ + 0.81),
+      placeGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.44, 8), deskX - 0.1, 0.22, deskZ + 0.62),
+      placeGeo(new THREE.BoxGeometry(0.44, 0.03, 0.04), deskX - 0.1, 0.02, deskZ + 0.62),
+      placeGeo(new THREE.BoxGeometry(0.04, 0.03, 0.44), deskX - 0.1, 0.02, deskZ + 0.62),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(chairParts), darkTrimMat));
+    // Пробковая доска объявлений над столом
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.86, 0.04), darkTrimMat);
+    board.position.set(deskX, 1.68, 1 * TILE - TILE * 0.5 + 0.03);
+    levelGroup.add(board);
+    const noticeBoardMat = createNoticeBoardMaterial();
+    const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(1.08, 0.76), noticeBoardMat);
+    boardFace.position.set(deskX, 1.68, 1 * TILE - TILE * 0.5 + 0.055);
+    levelGroup.add(boardFace);
+    officeDisposableMats.push(officeSignMat, officeDoorMat, deskLampShadeMat, noticeBoardMat);
   } else {
     // Глава 2: 2 запорных вентиля в дальних северных залах (напротив лифта!)
     const valveCoords = [
@@ -2559,7 +2676,8 @@ export function buildLevel(scene, stage = 1) {
     sensors,
     interactables,
     lockers,
-    disposableMats: [...Array.from(chippedMatCache.values()), lockerInnerMat],
+    officeDoors,
+    disposableMats: [...Array.from(chippedMatCache.values()), lockerInnerMat, ...officeDisposableMats],
     patrolTiles,
     elevatorTarget,
     exitTarget,

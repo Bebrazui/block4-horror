@@ -1049,6 +1049,7 @@ function buildSaveSnapshot() {
   }
   const turnedValves = level.valves ? level.valves.filter((v) => v.turned).map((v) => v.id) : [];
   const openedLockers = level.lockers ? level.lockers.filter((lk) => lk.open).map((lk) => lk.id) : [];
+  const openedOfficeDoors = level.officeDoors ? level.officeDoors.filter((od) => od.open).map((od) => od.id) : [];
   const panelInstalled = level.panelTarget ? level.panelTarget.installed : 0;
   const summary = game.stage === 1
     ? `Секция II · предохранителей: ${panelInstalled}/3`
@@ -1081,6 +1082,7 @@ function buildSaveSnapshot() {
     collectedIds,
     turnedValves,
     openedLockers,
+    openedOfficeDoors,
     panelInstalled,
     savedAt: Date.now(),
     summary,
@@ -1216,6 +1218,16 @@ function loadSave(slotId) {
         lk.openProgress = 1;
         lk.doorL.rotation.y = -1.65;
         lk.doorR.rotation.y = 1.55;
+      }
+    }
+    if (level.officeDoors && Array.isArray(save.openedOfficeDoors)) {
+      const oSet = new Set(save.openedOfficeDoors);
+      for (const od of level.officeDoors) {
+        if (!oSet.has(od.id)) continue;
+        od.open = true;
+        od.openProgress = 1;
+        od.pivot.rotation.y = 1.58;
+        od.closedCollider.disabled = true;
       }
     }
 
@@ -1661,6 +1673,7 @@ function getInteractLabel(item) {
   if (item.type === 'debris') return item.label || 'Подобрать камень';
   if (item.type === 'note') return 'Взять и прочитать журнал';
   if (item.type === 'locker') return item.open ? 'Закрыть шкаф' : 'Открыть шкаф';
+  if (item.type === 'office_door') return item.open ? 'Закрыть дверь' : 'Открыть дверь';
   if (item.type === 'locker_hide') return 'Спрятаться';
   if (item.type === 'valve') {
     return item.turned ? 'Давление сброшено' : 'Сбросить давление';
@@ -1723,6 +1736,13 @@ function performInteract() {
     return;
   }
 
+  if (item.type === 'office_door') {
+    item.open = !item.open;
+    if (item.closedCollider) item.closedCollider.disabled = item.open;
+    audio.playLockerDoor(item.open, item.hitPos);
+    entity.hearNoise(item.hitPos, item.open ? 0.95 : 0.85, 'echo', game.pos);
+    return;
+  }
   if (item.type === 'locker') {
     item.open = !item.open;
     audio.playLockerDoor(item.open, item.hitPos);
@@ -2866,6 +2886,16 @@ function animate(now) {
         }
       }
     }
+    if (level.officeDoors) {
+      for (let i = 0; i < level.officeDoors.length; i++) {
+        const od = level.officeDoors[i];
+        const target = od.open ? 1 : 0;
+        if (Math.abs(od.openProgress - target) > 0.002) {
+          od.openProgress += (target - od.openProgress) * Math.min(1, dt * 6.0);
+          od.pivot.rotation.y = od.openProgress * 1.58;
+        }
+      }
+    }
 
     // Обновление акустических датчиков изоляции
     if (level.sensors) {
@@ -2912,6 +2942,7 @@ function animate(now) {
           crouching: game.crouching,
           hiding: Boolean(game.hidingInLocker),
           fusesInstalled: game.stage === 1 ? game.fusesInstalled : valvesTurned + 1,
+          officeDoors: level.officeDoors,
         },
         audio
       );

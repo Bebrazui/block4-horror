@@ -646,7 +646,174 @@ function _createWallMaterials() {
     metalness: 0.04,
   });
 
-  return { wallMat, wallAltMat, wallCleanMat, wallStencilMat };
+  // Четвёртая вариация: голая облупленная штукатурка/бетон без зелёной панели (для подсобок, офиса и разбивки ритма)
+  const plasterCanvas = document.createElement('canvas');
+  plasterCanvas.width = plasterCanvas.height = size;
+  const pCtx = plasterCanvas.getContext('2d');
+  pCtx.drawImage(albedo, 0, 0);
+  pCtx.fillStyle = 'rgba(72, 70, 64, 0.86)';
+  pCtx.fillRect(0, size * 0.54, size, size * 0.46);
+  drawStains(pCtx, size, size, rand, 28, 36, 38, 34, 0.34, 1.5);
+  drawStains(pCtx, size, size, rand, 12, 22, 18, 16, 0.32, 1.7);
+  const wallPlasterMat = new THREE.MeshStandardMaterial({
+    map: configureTexture(plasterCanvas, true, 1, 1),
+    normalMap: wallMat.normalMap,
+    normalScale: wallMat.normalScale,
+    roughnessMap: wallMat.roughnessMap,
+    roughness: 0.96,
+    metalness: 0.02,
+  });
+
+  // Пятая вариация: техническая панель с выцветшей охристо-чёрной полосой и мелким трафаретом
+  const hazCanvas = document.createElement('canvas');
+  hazCanvas.width = hazCanvas.height = size;
+  const hCtx = hazCanvas.getContext('2d');
+  hCtx.drawImage(albedo, 0, 0);
+  hCtx.fillStyle = 'rgba(34, 34, 31, 0.65)';
+  hCtx.fillRect(0, size * 0.54, size, size * 0.36);
+  hCtx.fillStyle = 'rgba(138, 108, 48, 0.42)';
+  hCtx.fillRect(0, size * 0.535, size, size * 0.032);
+  hCtx.fillStyle = 'rgba(182, 174, 152, 0.44)';
+  hCtx.font = 'bold 26px "Courier New", monospace';
+  hCtx.fillText('КАБЕЛЬ · 0.4 кВ', size * 0.14, size * 0.48);
+  drawStains(hCtx, size, size, rand, 22, 30, 30, 26, 0.34, 1.5);
+  const wallHazardMat = new THREE.MeshStandardMaterial({
+    map: configureTexture(hazCanvas, true, 1, 1),
+    normalMap: wallMat.normalMap,
+    normalScale: wallMat.normalScale,
+    roughnessMap: wallMat.roughnessMap,
+    roughness: 0.93,
+    metalness: 0.05,
+  });
+
+  return { wallMat, wallAltMat, wallCleanMat, wallStencilMat, wallPlasterMat, wallHazardMat };
+}
+
+// Пробковая доска объявлений в офисе дежурного
+export function createNoticeBoardMaterial() {
+  return cached('noticeBoard', () => {
+    const w = 256;
+    const h = 192;
+    const rand = mulberry32(7129);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#4f3d2b';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 400; i++) {
+      const shade = 65 + Math.floor(rand() * 34);
+      ctx.fillStyle = `rgba(${shade + 12}, ${shade - 4}, ${shade - 22}, 0.45)`;
+      ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2 + rand() * 3);
+    }
+    const sheets = [
+      [18, 20, 74, 92, -0.06, '#b6ae96'],
+      [104, 16, 68, 86, 0.05, '#a89f86'],
+      [180, 28, 56, 72, -0.08, '#b2a68a'],
+      [62, 108, 84, 62, 0.04, '#9ea092'],
+      [158, 106, 76, 68, -0.04, '#aba28b'],
+    ];
+    for (const [sx, sy, sw, sh, rot, col] of sheets) {
+      ctx.save();
+      ctx.translate(sx + sw * 0.5, sy + sh * 0.5);
+      ctx.rotate(rot);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(-sw * 0.5 + 2, -sh * 0.5 + 2, sw, sh);
+      ctx.fillStyle = col;
+      ctx.fillRect(-sw * 0.5, -sh * 0.5, sw, sh);
+      ctx.fillStyle = 'rgba(40,36,30,0.55)';
+      for (let ly = -sh * 0.34; ly < sh * 0.36; ly += 8) {
+        ctx.fillRect(-sw * 0.38, ly, sw * (0.45 + rand() * 0.32), 2);
+      }
+      ctx.fillStyle = '#7c2a24';
+      ctx.beginPath(); ctx.arc(0, -sh * 0.42, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.9,
+      metalness: 0.02,
+      envMapIntensity: 0.1,
+    });
+  });
+}
+
+// Табличка над дверью офиса
+export function createOfficeSignMaterial() {
+  return cached('officeSign', () => {
+    const w = 256;
+    const h = 72;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#252926';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#585c54';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = 'rgba(202, 194, 174, 0.8)';
+    ctx.font = 'bold 24px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ДЕЖУРНЫЙ · 104', w * 0.5, h * 0.5 + 1);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.72,
+      metalness: 0.35,
+    });
+  });
+}
+
+// Офисная металлическая дверь со смотровым окном
+export function createOfficeDoorMaterial() {
+  return cached('officeDoor', () => {
+    const w = 256;
+    const h = 512;
+    const rand = mulberry32(7331);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#383a34';
+    ctx.fillRect(0, 0, w, h);
+    drawStains(ctx, w, h, rand, 18, 22, 18, 16, 0.36, 1.5);
+    ctx.strokeStyle = '#1b1c19';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(18, 22, w - 36, h - 44);
+    ctx.strokeStyle = 'rgba(110, 112, 102, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 28, w - 48, h - 56);
+    // Нижняя филёнка и металлический отбойник
+    ctx.fillStyle = '#2a2b27';
+    ctx.fillRect(36, 286, w - 72, 152);
+    ctx.fillStyle = '#222422';
+    ctx.fillRect(14, h - 46, w - 28, 36);
+    // Армированное окно сверху
+    const g = ctx.createLinearGradient(52, 62, w - 52, 212);
+    g.addColorStop(0, '#101516');
+    g.addColorStop(1, '#1c2426');
+    ctx.fillStyle = g;
+    ctx.fillRect(52, 62, w - 104, 150);
+    ctx.strokeStyle = 'rgba(130, 138, 134, 0.24)';
+    ctx.lineWidth = 1.2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(52, 62, w - 104, 150); ctx.clip();
+    for (let d = -160; d < 280; d += 18) {
+      ctx.beginPath(); ctx.moveTo(52 + d, 62); ctx.lineTo(52 + d - 100, 212); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(52 + d, 62); ctx.lineTo(52 + d + 100, 212); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#484a42';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(52, 62, w - 104, 150);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.72,
+      metalness: 0.52,
+      envMapIntensity: 0.18,
+    });
+  });
 }
 
 export function createFloorMaterial() {
