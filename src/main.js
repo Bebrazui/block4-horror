@@ -287,13 +287,13 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const hemiLight = new THREE.HemisphereLight(0x323638, 0x121312, 0.24);
+const hemiLight = new THREE.HemisphereLight(0x3b4043, 0x1d1f1e, 0.36);
 scene.add(hemiLight);
 
 const flashlightTarget = new THREE.Object3D();
 scene.add(flashlightTarget);
 
-const flashlight = new THREE.SpotLight(0xd9d3c4, 11.5, 22, 0.64, 0.8, 1.58);
+const flashlight = new THREE.SpotLight(0xefe6d4, 15.5, 24, 0.76, 0.92, 1.48);
 flashlight.castShadow = settings.shadows;
 const initShadowSz = settings.gfxPreset === 'high' && !isTouch ? 1024 : 512;
 flashlight.shadow.mapSize.set(initShadowSz, initShadowSz);
@@ -340,7 +340,7 @@ const renderFrame = () => {
 
 mobileRenderRefs = { bloomPass, flashlight };
 
-const nearGlow = new THREE.PointLight(0xd9ceb0, 0.45, 3.8, 2);
+const nearGlow = new THREE.PointLight(0xdfd3ba, 0.62, 5.2, 1.7);
 scene.add(nearGlow);
 
 // Фиксированный пул из 3 PointLight на всю сцену (вместо 12!) — ~3× меньше нагрузки на GPU, 0 перекомпиляции шейдеров
@@ -1523,10 +1523,10 @@ function updateFlashlight(dt, time) {
     updateBatteryHUD();
   }
 
-  let intensity = game.flashlightOn ? 11.5 : 0;
+  let intensity = game.flashlightOn ? 15.5 : 0;
   if (game.flashlightOn && game.battery < 0.22) {
     const fl = Math.sin(time * 38) * Math.sin(time * 13.7);
-    intensity = fl > -0.25 ? 7.2 * (0.4 + game.battery * 2.5) : 0.35;
+    intensity = fl > -0.25 ? 9.6 * (0.4 + game.battery * 2.5) : 0.45;
   }
 
   // Наводки от «Эха» на фонарь при сближении (< 5.5 м)
@@ -1543,7 +1543,8 @@ function updateFlashlight(dt, time) {
   }
 
   flashlight.intensity = intensity;
-  nearGlow.intensity = game.flashlightOn ? Math.min(0.52, intensity * 0.045 + 0.08) : 0.14;
+  // Мягкий отражённый свет вокруг игрока, чтобы тени вне луча не проваливались в глухую тьму
+  nearGlow.intensity = game.flashlightOn ? Math.min(0.95, intensity * 0.055 + 0.16) : 0.26;
 
   camera.getWorldDirection(forwardTmp);
   const follow = 1 - Math.exp(-15 * dt);
@@ -1557,7 +1558,11 @@ function updateFlashlight(dt, time) {
     flashPosTmp.y += Math.cos(time * 47) * empJitter * 0.6;
   }
   flashlight.position.copy(flashPosTmp);
-  nearGlow.position.copy(camera.position);
+  if (game.flashlightOn) {
+    nearGlow.position.copy(camera.position).addScaledVector(flashDirCur, 0.65);
+  } else {
+    nearGlow.position.copy(camera.position);
+  }
 
   flashLookTmp.copy(flashPosTmp).addScaledVector(flashDirCur, 6);
   flashlightTarget.position.copy(flashLookTmp);
@@ -1934,7 +1939,7 @@ async function bootstrap() {
   await nextFrame();
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.06).texture;
-  scene.environmentIntensity = 0.035;
+  scene.environmentIntensity = 0.06;
   pmrem.dispose();
   flashlight.map = createFlashlightGoboTexture();
 

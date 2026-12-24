@@ -2100,33 +2100,46 @@ export function createCreepyFaceMaterial() {
   });
 }
 
-// Чистый, широкий и естественный луч фонарика (без круглых пятен и контрастных колец)
+// Реалистичная оптика отражателя фонарика: яркое ядро (hotspot) + мягкая корона + широкая засветка (spill) без жёсткого круга
 export function createFlashlightGoboTexture() {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, size, size);
-
+  const img = ctx.createImageData(size, size);
   const c = size * 0.5;
-  const grad = ctx.createRadialGradient(c, c, 2, c, c, c * 0.98);
-  grad.addColorStop(0.0, 'rgb(255, 252, 246)');
-  grad.addColorStop(0.42, 'rgb(240, 236, 226)');
-  grad.addColorStop(0.72, 'rgb(172, 166, 154)');
-  grad.addColorStop(0.9, 'rgb(74, 70, 64)');
-  grad.addColorStop(1.0, 'rgb(0, 0, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  const invC = 1 / c;
 
-  // Едва заметная мягкая неоднородность края отражателя
-  const ring = ctx.createRadialGradient(c, c, c * 0.56, c, c, c * 0.78);
-  ring.addColorStop(0.0, 'rgba(255, 248, 228, 0)');
-  ring.addColorStop(0.5, 'rgba(255, 248, 228, 0.055)');
-  ring.addColorStop(1.0, 'rgba(255, 248, 228, 0)');
-  ctx.fillStyle = ring;
-  ctx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - c) * invC;
+      const dy = (y - c) * invC;
+      const r = Math.hypot(dx, dy);
+      if (r >= 1.0) continue;
+
+      // 1. Узкое яркое центральное пятно (hotspot)
+      const hotspot = Math.exp(-r * r * 14.5) * 0.85;
+      // 2. Плавная промежуточная корона
+      const corona = Math.exp(-r * r * 4.2) * 0.42;
+      // 3. Широкая мягкая боковая засветка (spill) до самого края
+      const edge = Math.max(0, 1 - r);
+      const spill = Math.pow(edge, 1.85) * 0.36;
+      // 4. Едва заметная неровность параболического отражателя
+      const ring = Math.exp(-Math.pow((r - 0.56) / 0.11, 2)) * 0.045;
+      // 5. Тёплое смещение к краям (цветовая температура оптики: белый центр -> чуть теплее край)
+      const warmShift = Math.min(1, r * 1.15);
+      // 6. Лёгкий дизеринг против ступенчатого бандинга на OLED
+      const dither = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) - 0.5) * 1.6;
+
+      const lum = Math.min(1, hotspot + corona + spill + ring);
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.max(0, Math.min(255, Math.round(lum * 255 + dither)));
+      img.data[idx + 1] = Math.max(0, Math.min(255, Math.round(lum * (252 - warmShift * 14) + dither)));
+      img.data[idx + 2] = Math.max(0, Math.min(255, Math.round(lum * (242 - warmShift * 34) + dither)));
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

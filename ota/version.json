@@ -1,9 +1,9 @@
 {
-    "version":  4,
+    "version":  5,
     "files":  [
                   "assets/audioWorker-BuvdOZqo.js",
+                  "assets/index-bU6oetWB.js",
                   "assets/index-C0879rVR.css",
-                  "assets/index-DgD5b5R1.js",
                   "assets/physicsWorker-CNFifZCM.js",
                   "index.html"
               ]
