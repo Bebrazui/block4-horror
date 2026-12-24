@@ -412,6 +412,30 @@ const flashBeam = new THREE.Mesh(beamGeo, beamMat);
 flashBeam.frustumCulled = false;
 scene.add(flashBeam);
 
+// Мягкая текстура для частиц пара и искр (убирает квадратные спрайты)
+function createSoftParticleTexture(soft = true) {
+  const sz = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = sz;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, soft ? 2 : 0, 32, 32, 32);
+  if (soft) {
+    g.addColorStop(0.0, 'rgba(215, 222, 218, 0.72)');
+    g.addColorStop(0.42, 'rgba(182, 188, 185, 0.34)');
+    g.addColorStop(0.76, 'rgba(150, 155, 152, 0.08)');
+    g.addColorStop(1.0, 'rgba(150, 155, 152, 0)');
+  } else {
+    g.addColorStop(0.0, 'rgba(255, 232, 175, 1)');
+    g.addColorStop(0.4, 'rgba(240, 168, 72, 0.7)');
+    g.addColorStop(1.0, 'rgba(220, 120, 30, 0)');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, sz, sz);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // Пул искр у мигающих ламп (24 частицы, 0 аллокаций каждый кадр)
 const SPARK_COUNT = 24;
 const sparkPos = new Float32Array(SPARK_COUNT * 3);
@@ -422,13 +446,21 @@ const sparkGeo = new THREE.BufferGeometry();
 sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
 const sparkPoints = new THREE.Points(
   sparkGeo,
-  new THREE.PointsMaterial({ color: 0xe6b468, size: 0.042, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })
+  new THREE.PointsMaterial({
+    map: createSoftParticleTexture(false),
+    color: 0xe6b468,
+    size: 0.068,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  })
 );
 sparkPoints.frustumCulled = false;
 scene.add(sparkPoints);
 let sparkCooldown = 1.4;
 
-// Пул пара у вентилей (Глава 2, 24 мягкие частицы)
+// Пул пара у вентилей (Глава 2, 24 мягкие частицы без квадратных краёв)
 const STEAM_COUNT = 24;
 const steamPos = new Float32Array(STEAM_COUNT * 3);
 const steamVel = new Float32Array(STEAM_COUNT * 3);
@@ -438,7 +470,14 @@ const steamGeo = new THREE.BufferGeometry();
 steamGeo.setAttribute('position', new THREE.BufferAttribute(steamPos, 3));
 const steamPoints = new THREE.Points(
   steamGeo,
-  new THREE.PointsMaterial({ color: 0xb8beba, size: 0.48, transparent: true, opacity: 0.09, depthWrite: false })
+  new THREE.PointsMaterial({
+    map: createSoftParticleTexture(true),
+    color: 0xc2c8c4,
+    size: 0.56,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+  })
 );
 steamPoints.frustumCulled = false;
 scene.add(steamPoints);

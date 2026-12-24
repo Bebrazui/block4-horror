@@ -338,11 +338,11 @@ function createValveAssembly(wx, wz, mats) {
   const g = new THREE.Group();
   g.position.set(wx, 0, wz);
 
-  const vPipeGeo = new THREE.CylinderGeometry(0.14, 0.14, WALL_H, 14);
+  const vPipeGeo = new THREE.CylinderGeometry(0.115, 0.115, WALL_H, 16);
   {
     const uv = vPipeGeo.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, uv.getX(i) * 0.6, uv.getY(i) * (WALL_H / 1.6));
+      uv.setXY(i, uv.getX(i) * 0.55, uv.getY(i) * (WALL_H / 1.6));
     }
     uv.needsUpdate = true;
   }
@@ -350,40 +350,106 @@ function createValveAssembly(wx, wz, mats) {
   pipe.position.y = WALL_H * 0.5;
   g.add(pipe);
 
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.36, 14), mats.darkMetalMat);
+  // Опорные фланцы на полу и потолке, фланцы корпуса вентиля + болты
+  const flangeGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.05, 16);
+  const boltGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.072, 6);
+  for (const fy of [0.025, 1.06, 1.58, WALL_H - 0.025]) {
+    const fl = new THREE.Mesh(flangeGeo, mats.darkMetalMat);
+    fl.position.y = fy;
+    g.add(fl);
+    if (fy === 1.06 || fy === 1.58) {
+      for (let b = 0; b < 6; b++) {
+        const a = (b / 6) * Math.PI * 2;
+        const bt = new THREE.Mesh(boltGeo, mats.brassMat);
+        bt.position.set(Math.cos(a) * 0.155, fy, Math.sin(a) * 0.155);
+        g.add(bt);
+      }
+    }
+  }
+
+  // Настенные хомуты и распорки, реально крепящие стояк к стене позади (-Z локально)
+  for (const cy of [0.68, 2.22, 2.9]) {
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.138, 0.055, 16), mats.darkMetalMat);
+    collar.position.y = cy;
+    g.add(collar);
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.52), mats.darkMetalMat);
+    strut.position.set(0, cy, -0.26);
+    g.add(strut);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.022), mats.darkMetalMat);
+    plate.position.set(0, cy, -0.51);
+    g.add(plate);
+  }
+
+  // Корпус задвижки (чугунный барабан + сальник штока)
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.185, 0.44, 16), mats.darkMetalMat);
   body.position.y = 1.32;
   g.add(body);
+  const bonnet = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.14, 12), mats.darkMetalMat);
+  bonnet.rotation.x = Math.PI * 0.5;
+  bonnet.position.set(0, 1.32, 0.15);
+  g.add(bonnet);
+  const glandNut = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.04, 6), mats.brassMat);
+  glandNut.rotation.x = Math.PI * 0.5;
+  glandNut.position.set(0, 1.32, 0.22);
+  g.add(glandNut);
 
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.24, 10), mats.chromeMat);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.20, 10), mats.darkMetalMat);
   stem.rotation.x = Math.PI * 0.5;
-  stem.position.set(0, 1.32, 0.22);
+  stem.position.set(0, 1.32, 0.26);
   g.add(stem);
 
+  // Боковой манометр давления на латунном отводе
+  const siphon = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.18, 8), mats.brassMat);
+  siphon.rotation.z = Math.PI * 0.5;
+  siphon.position.set(0.19, 1.66, 0.02);
+  g.add(siphon);
+  const gaugeCase = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.044, 16), mats.darkMetalMat);
+  gaugeCase.rotation.x = Math.PI * 0.5;
+  gaugeCase.position.set(0.28, 1.66, 0.03);
+  g.add(gaugeCase);
+  const gaugeDial = new THREE.Mesh(
+    new THREE.CircleGeometry(0.062, 16),
+    new THREE.MeshStandardMaterial({ color: 0xa69d88, roughness: 0.75, metalness: 0.05 })
+  );
+  gaugeDial.position.set(0.28, 1.66, 0.054);
+  g.add(gaugeDial);
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.046, 0.006), new THREE.MeshBasicMaterial({ color: 0x6e241e }));
+  needle.position.set(0.272, 1.674, 0.057);
+  needle.rotation.z = 0.65;
+  g.add(needle);
+
+  // Приглушённое потёртое маховиковое колесо (не кислотно-красная игрушка)
   const wheel = new THREE.Group();
-  wheel.position.set(0, 1.32, 0.32);
+  wheel.position.set(0, 1.32, 0.34);
 
   const valveRed = new THREE.MeshStandardMaterial({
-    color: 0x7c2a24,
-    roughness: 0.56,
-    metalness: 0.45,
-    emissive: 0x3b120e,
-    emissiveIntensity: 0.45,
+    color: 0x6b2822,
+    roughness: 0.72,
+    metalness: 0.38,
+    emissive: 0x260c09,
+    emissiveIntensity: 0.28,
   });
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.028, 10, 22), valveRed);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.024, 10, 22), valveRed);
   wheel.add(rim);
 
-  for (let i = 0; i < 4; i++) {
-    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 8), valveRed);
-    spoke.rotation.z = (i * Math.PI) / 4;
+  for (let i = 0; i < 5; i++) {
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 0.21, 8), valveRed);
+    const a = (i / 5) * Math.PI * 2;
+    spoke.position.set(Math.cos(a) * 0.105, Math.sin(a) * 0.105, 0);
+    spoke.rotation.z = a - Math.PI * 0.5;
     wheel.add(spoke);
   }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.05, 10), mats.brassMat);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.05, 0.048, 10), mats.darkMetalMat);
   hub.rotation.x = Math.PI * 0.5;
   wheel.add(hub);
+  const capNut = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.028, 6), mats.brassMat);
+  capNut.rotation.x = Math.PI * 0.5;
+  capNut.position.z = 0.024;
+  wheel.add(capNut);
   g.add(wheel);
 
   // Лёгкий контейнер света без реального PointLight — основной пул из 3 PointLight в main.js!
-  const light = { color: new THREE.Color(0x9e3b2e), intensity: 1.4, distance: 4.4, pos: new THREE.Vector3(wx, 1.35, wz) };
+  const light = { color: new THREE.Color(0x8e382c), intensity: 1.25, distance: 4.2, pos: new THREE.Vector3(wx, 1.38, wz) };
 
   return { group: g, wheel, light, valveRed };
 }
@@ -2236,18 +2302,18 @@ export function buildLevel(scene, stage = 1) {
     createNotePickup(11, 1, 'n1', true, 0, 0, -1.18);
     createNotePickup(1, 9, 'n2', true, Math.PI, 0, 1.18);
   } else {
-    // Глава 2: 2 запорных вентиля сброса давления + 1 финальная записка + 2 батарейки
+    // Глава 2: 2 запорных вентиля у стен (не пересекают потолочные лампы!)
     const valveCoords = [
-      [11, 1, 'v1', Math.PI],
-      [1, 9, 'v2', 0],
+      [11, 1, 'v1', 0, 0, -1.28],
+      [1, 9, 'v2', Math.PI, 0, 1.28],
     ];
-    for (const [c, r, id, rotY] of valveCoords) {
-      const wx = c * TILE;
-      const wz = r * TILE;
+    for (const [c, r, id, rotY, ox, oz] of valveCoords) {
+      const wx = c * TILE + ox;
+      const wz = r * TILE + oz;
       const v = createValveAssembly(wx, wz, propMats);
       v.group.rotation.y = rotY;
       levelGroup.add(v.group);
-      colliders.push({ minX: wx - 0.28, maxX: wx + 0.28, minZ: wz - 0.28, maxZ: wz + 0.28 });
+      colliders.push({ minX: wx - 0.26, maxX: wx + 0.26, minZ: wz - 0.26, maxZ: wz + 0.26 });
 
       const target = {
         type: 'valve',
@@ -2259,7 +2325,7 @@ export function buildLevel(scene, stage = 1) {
         turned: false,
         turnProgress: 0,
         hitPos: new THREE.Vector3(wx, 1.32, wz),
-        radius: 1.15,
+        radius: 1.2,
       };
       valves.push(target);
       interactables.push(target);
