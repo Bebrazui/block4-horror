@@ -743,6 +743,30 @@ export class HorrorAudio {
     }
   }
 
+  // Редкое отложенное эхо собственных шагов игрока в фазе тишины (позиционный звук с окклюзией)
+  playEchoFootstep(worldPos) {
+    if (!this.initialized || !this.brownBuf) return;
+    const t = this.ctx.currentTime;
+    const out = this._connectOccludedPanner(worldPos, 1.4, 20);
+    for (let s = 0; s < 2; s++) {
+      const st = t + s * (0.48 + Math.random() * 0.14);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.brownBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 180 + Math.random() * 140;
+      bp.Q.value = 1.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(s === 0 ? 0.52 : 0.34, st + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start(st, Math.random() * 1.5, 0.25);
+    }
+  }
+
   playEntityStep(intensity = 0.6) {
     if (!this.initialized || !this.entityPanner || !this.brownBuf) return;
     const t = this.ctx.currentTime;

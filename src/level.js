@@ -1417,11 +1417,23 @@ export function buildLevel(scene, stage = 1) {
       open: false,
       openProgress: 0,
       hitPos: new THREE.Vector3(wx + ox + fwd.x * 0.16, 1.15, wz + oz + fwd.z * 0.16),
+      insidePos: new THREE.Vector3(wx + ox + fwd.x * 0.04, 1.52, wz + oz + fwd.z * 0.04),
+      exitPos: new THREE.Vector3(wx + ox + fwd.x * 0.85, 1.66, wz + oz + fwd.z * 0.85),
+      outYaw: Math.atan2(-fwd.x, -fwd.z),
       radius: 0.9,
       lootLabel: lootType === 'battery' ? 'батарейка' : lootType === 'stone' ? 'камень' : null,
     };
     lockers.push(lockerObj);
     interactables.push(lockerObj);
+    // Когда шкаф открыт, наводясь внутрь можно залезть и переждать «Эхо»
+    interactables.push({
+      type: 'locker_hide',
+      label: 'Спрятаться в шкафу',
+      locker: lockerObj,
+      hitPos: new THREE.Vector3(wx + ox + fwd.x * 0.02, 1.48, wz + oz + fwd.z * 0.02),
+      radius: 0.95,
+      requiresOpenLocker: lockerObj,
+    });
 
     // Реальный лут на средней полке внутри шкафа (доступен только когда шкаф открыт)
     if (lootType === 'battery') {

@@ -40,6 +40,7 @@ const batteryFill = document.getElementById('battery-fill');
 const fuseSlots = Array.from(document.querySelectorAll('#fuse-slots .fuse-slot'));
 const hudCounter = document.getElementById('hud-counter');
 const damageVignette = document.getElementById('damage-vignette');
+const hideOverlay = document.getElementById('hide-overlay');
 
 const noteOverlay = document.getElementById('note-overlay');
 const noteCode = document.getElementById('note-code');
@@ -81,6 +82,7 @@ const dbgBattery = document.getElementById('dbg-battery');
 const dbgFuses = document.getElementById('dbg-fuses');
 const dbgStones = document.getElementById('dbg-stones');
 const dbgOpenDoor = document.getElementById('dbg-open-door');
+const dbgWake = document.getElementById('dbg-wake');
 const dbgKill = document.getElementById('dbg-kill');
 const dbgTpButtons = Array.from(document.querySelectorAll('.dbg-tp'));
 const btnControls = document.getElementById('btn-controls');
@@ -639,7 +641,7 @@ function triggerNearbySensor(pos, range = 6.5, loudness = 1.9) {
       s.cooldown = 5.5;
       s.ledMat.color.setHex(0xc4322b);
       audio.playSensorBeep(s.pos);
-      entity.hearNoise(s.pos, loudness, 'sensor');
+      entity.hearNoise(s.pos, loudness, 'sensor', game.pos);
     }
   }
 }
@@ -647,7 +649,7 @@ function triggerNearbySensor(pos, range = 6.5, loudness = 1.9) {
 const physics = new PhysicsWorld(audio, (pos, loudness) => {
   if (!entity) return;
   const v = new THREE.Vector3(pos.x, 0, pos.z);
-  entity.hearNoise(v, loudness);
+  entity.hearNoise(v, loudness, 'echo', game.pos);
   triggerNearbySensor(v, 7.0, Math.max(1.8, loudness));
 });
 
@@ -656,10 +658,13 @@ const game = {
   stage: 1,
   nextStage: 2,
   hasStarted: false,
+  hidingInLocker: null,
   ridingElevator: false,
   rideTimer: 0,
   rideSwapped: false,
   rideClunk: 0,
+  echoTrail: [],
+  echoReplayTimer: 16,
   notesRead: new Set(),
   inventory: { batteries: 0, stones: 0, notes: [] },
   transitionTimer: 0,
@@ -787,6 +792,10 @@ function loadStage(stage, keepElapsed = false) {
   game.prevEntityMode = 'patrol';
   game.threatCharge = 0;
   game.spawnGrace = 2.5;
+  game.hidingInLocker = null;
+  if (hideOverlay) hideOverlay.classList.add('hidden');
+  game.echoTrail = [];
+  game.echoReplayTimer = 16;
   game.ridingElevator = false;
   game.rideTimer = 0;
   lastEntityDist = 999;
@@ -957,7 +966,9 @@ function syncDebugPanel() {
   if (debugInfo && level) {
     const t = worldToTile(game.pos.x, game.pos.z);
     const ed = lastEntityDist < 900 ? `${lastEntityDist.toFixed(1)} м` : '—';
-    debugInfo.textContent = `Глава ${game.stage} · тайл ${t.col},${t.row} · до Эха: ${ed}`;
+    const modeMap = { dormant: 'спит', investigate: 'ищет', chase: 'охота', retreat: 'уходит' };
+    const mStr = entity ? (modeMap[entity.mode] || entity.mode) : '—';
+    debugInfo.textContent = `Глава ${game.stage} · ${t.col},${t.row} · Эхо: ${mStr} (${ed})`;
   }
 }
 
@@ -1210,7 +1221,14 @@ function loadSave(slotId) {
 
     if (save.entity && typeof save.entity.x === 'number' && typeof save.entity.z === 'number') {
       entity.reset({ x: save.entity.x, z: save.entity.z });
-      entity.mode = save.entity.mode === 'chase' || save.entity.mode === 'investigate' ? save.entity.mode : 'patrol';
+      const em = save.entity.mode;
+      if (em === 'chase' || em === 'investigate') {
+        entity.mode = em;
+        entity.root.visible = true;
+      } else {
+        entity.mode = 'dormant';
+        entity.root.visible = false;
+      }
     }
 
     game.spawnGrace = 2.0;
@@ -1643,6 +1661,7 @@ function getInteractLabel(item) {
   if (item.type === 'debris') return item.label || 'Подобрать камень';
   if (item.type === 'note') return 'Взять и прочитать журнал';
   if (item.type === 'locker') return item.open ? 'Закрыть шкаф' : 'Открыть шкаф';
+  if (item.type === 'locker_hide') return 'Спрятаться';
   if (item.type === 'valve') {
     return item.turned ? 'Давление сброшено' : 'Сбросить давление';
   }
@@ -1672,7 +1691,24 @@ function getInteractLabel(item) {
   return item.label || '';
 }
 
+function exitHidingLocker() {
+  const lk = game.hidingInLocker;
+  if (!lk) return;
+  game.hidingInLocker = null;
+  if (hideOverlay) hideOverlay.classList.add('hidden');
+  lk.open = true;
+  game.pos.set(lk.exitPos.x, 1.66, lk.exitPos.z);
+  game.eyeHeight = 1.66;
+  game.crouching = false;
+  game.wasCrouching = false;
+  audio.playLockerDoor(true, lk.hitPos);
+}
+
 function performInteract() {
+  if (game.hidingInLocker) {
+    exitHidingLocker();
+    return;
+  }
   const item = game.activeTarget;
   if (!item) return;
 
@@ -1690,7 +1726,24 @@ function performInteract() {
   if (item.type === 'locker') {
     item.open = !item.open;
     audio.playLockerDoor(item.open, item.hitPos);
-    entity.hearNoise(item.hitPos, item.open ? 1.15 : 0.92);
+    entity.hearNoise(item.hitPos, item.open ? 0.95 : 0.78, 'echo', game.pos);
+    return;
+  }
+  if (item.type === 'locker_hide' && item.locker) {
+    const lk = item.locker;
+    game.hidingInLocker = lk;
+    lk.open = false;
+    game.flashlightOn = false;
+    keys.clear();
+    resetTouchState();
+    game.pos.set(lk.insidePos.x, 1.52, lk.insidePos.z);
+    game.eyeHeight = 1.52;
+    game.yaw = lk.outYaw;
+    game.targetYaw = lk.outYaw;
+    game.pitch = 0;
+    game.targetPitch = 0;
+    if (hideOverlay) hideOverlay.classList.remove('hidden');
+    audio.playLockerDoor(false, lk.hitPos);
     return;
   }
 
@@ -1726,7 +1779,7 @@ function performInteract() {
       item.valveRed.emissive.setHex(0x21301d);
       item.light.color.setHex(0x6f8a68);
       audio.playValveTurn();
-      entity.hearNoise(item.hitPos, 3.6);
+      entity.hearNoise(item.hitPos, 3.6, 'echo', game.pos);
       triggerNearbySensor(item.hitPos, 9.0, 2.4);
       updateHUD();
 
@@ -1757,7 +1810,7 @@ function performInteract() {
         const stepCount = item.installed;
         setTimeout(() => audio.playInstallFuse(stepCount), k * 190);
       }
-      entity.hearNoise(item.hitPos, 1.85);
+      entity.hearNoise(item.hitPos, 1.85, 'echo', game.pos);
       triggerNearbySensor(item.hitPos, 8.0, 2.2);
       updateHUD();
 
@@ -1885,6 +1938,16 @@ if (dbgOpenDoor) {
     }
     openElevatorImmediate();
     updateHUD(true);
+    syncDebugPanel();
+  });
+}
+if (dbgWake) {
+  dbgWake.addEventListener('click', () => {
+    if (entity) {
+      game.freezeEntity = false;
+      entity.wakeUp(game.pos, game.pos, 18, 'echo');
+      audio.playSpotStinger();
+    }
     syncDebugPanel();
   });
 }
@@ -2213,6 +2276,9 @@ window.addEventListener('keydown', (e) => {
     }
     if (e.code === 'KeyE' && !e.repeat) {
       performInteract();
+    }
+    if (game.hidingInLocker && (e.code === 'Space' || e.code === 'KeyC') && !e.repeat) {
+      exitHidingLocker();
     }
   }
 });
@@ -2595,12 +2661,19 @@ function animate(now) {
     game.yaw += (game.targetYaw - game.yaw) * lookAlpha;
     game.pitch += (game.targetPitch - game.pitch) * lookAlpha;
 
-    const kbFwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const kbSide = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const moveFwd = Math.max(-1, Math.min(1, kbFwd - touchState.joyY));
-    const moveSide = Math.max(-1, Math.min(1, kbSide + touchState.joyX));
-    const moveMag = Math.min(1, Math.hypot(moveFwd, moveSide));
-    const isMoving = moveMag > 0.04;
+    // Внутри шкафа можно только осматриваться сквозь щели, управлять фонарём и выйти по E
+    let moveFwd = 0;
+    let moveSide = 0;
+    let moveMag = 0;
+    let isMoving = false;
+    if (!game.hidingInLocker) {
+      const kbFwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      const kbSide = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      moveFwd = Math.max(-1, Math.min(1, kbFwd - touchState.joyY));
+      moveSide = Math.max(-1, Math.min(1, kbSide + touchState.joyX));
+      moveMag = Math.min(1, Math.hypot(moveFwd, moveSide));
+      isMoving = moveMag > 0.04;
+    }
 
     game.crouching = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || touchState.crouch;
     if (game.crouching !== game.wasCrouching) {
@@ -2643,11 +2716,13 @@ function animate(now) {
     game.crouchVel += accel * dt;
     game.eyeHeight += game.crouchVel * dt;
 
-    // Обновление физики cannon-es + честное выталкивание игрока из реальных границ моделей (playerRadius = 0.26)
+    // Обновление физики cannon-es + выталкивание игрока (отключено пока игрок внутри шкафа!)
     physics.updatePlayer(game.pos, game.crouching);
     physics.step(dt);
-    physics.resolvePlayerAgainstBodies(game.pos, 0.26);
-    resolveCollisions(game.pos, 0.26);
+    if (!game.hidingInLocker) {
+      physics.resolvePlayerAgainstBodies(game.pos, 0.26);
+      resolveCollisions(game.pos, 0.26);
+    }
 
     const targetBlend = isMoving ? moveMag : 0;
     game.bobBlend += (targetBlend - game.bobBlend) * Math.min(1, dt * 7);
@@ -2809,14 +2884,33 @@ function animate(now) {
         if (level.valves[i].turned) valvesTurned++;
       }
     }
+    // Записываем след шагов игрока для редкого «акустического эха» в фазе тишины
+    if (isMoving && !game.hidingInLocker) {
+      if (game.echoTrail.length === 0 || Math.hypot(game.pos.x - game.echoTrail[game.echoTrail.length - 1].x, game.pos.z - game.echoTrail[game.echoTrail.length - 1].z) > 1.2) {
+        game.echoTrail.push({ x: game.pos.x, z: game.pos.z, t: game.elapsed });
+        if (game.echoTrail.length > 18) game.echoTrail.shift();
+      }
+    }
+    if (entity && entity.mode === 'dormant' && game.echoTrail.length >= 3) {
+      game.echoReplayTimer -= dt;
+      if (game.echoReplayTimer <= 0) {
+        game.echoReplayTimer = 18 + Math.random() * 14;
+        const past = game.echoTrail[0];
+        if (past && Math.hypot(past.x - game.pos.x, past.z - game.pos.z) > 2.8) {
+          audio.playEchoFootstep(new THREE.Vector3(past.x, 0, past.z));
+        }
+      }
+    }
+
     const entState = game.freezeEntity
-      ? { dist: 999, canSee: false, mode: 'patrol', stepped: false, lunging: false }
+      ? { dist: 999, canSee: false, mode: 'dormant', stepped: false, lunging: false }
       : entity.update(
         dt,
         game.pos,
         {
           flashlightOn: game.flashlightOn,
           crouching: game.crouching,
+          hiding: Boolean(game.hidingInLocker),
           fusesInstalled: game.stage === 1 ? game.fusesInstalled : valvesTurned + 1,
         },
         audio
@@ -2827,7 +2921,7 @@ function animate(now) {
     if (game.spawnGrace > 0) game.spawnGrace = Math.max(0, game.spawnGrace - dt);
 
     // Плавный буфер угрозы вместо мгновенной непонятной смерти (отключается в тестовом бессмертии)
-    if (!game.godMode && game.spawnGrace <= 0 && entState.dist < 2.2) {
+    if (!game.godMode && !game.hidingInLocker && game.spawnGrace <= 0 && entState.dist < 2.2) {
       game.threatCharge = Math.min(1, game.threatCharge + dt * (entState.dist < 1.15 ? 1.85 : 0.95));
       if (game.threatCharge >= 1) {
         triggerJumpscare();
@@ -2912,9 +3006,13 @@ function animate(now) {
     }
     setVignetteOpacity(Math.min(0.96, vigOp));
 
-    const target = findInteractTarget();
+    const target = game.hidingInLocker ? null : findInteractTarget();
     game.activeTarget = target;
-    if (target) {
+    if (game.hidingInLocker) {
+      crosshair.classList.add('active');
+      interactLabel.textContent = 'Выйти из шкафа';
+      interactLabel.classList.remove('hidden');
+    } else if (target) {
       crosshair.classList.add('active');
       interactLabel.textContent = getInteractLabel(target);
       interactLabel.classList.remove('hidden');

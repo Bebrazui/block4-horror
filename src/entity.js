@@ -123,13 +123,23 @@ export class StalkerEntity {
       this.root.add(sp);
       this.cloudSprites.push(sp);
     }
+    // Цикл «спящий охотник»: тишина -> редкий визит/поиск -> отступление и снова тишина
+    this.dormantTimer = 36 + Math.random() * 18;
+    this.huntTimer = 0;
+    this.retreatTimer = 0;
+    this.mode = 'dormant'; // 'dormant' | 'investigate' | 'chase' | 'retreat'
+    this.root.visible = false;
     this.scene.add(this.root);
   }
 
   reset(spawnPos) {
     this.pos.set(spawnPos.x, 0, spawnPos.z);
     this.root.position.set(spawnPos.x, 0, spawnPos.z);
-    this.mode = 'patrol';
+    this.mode = 'dormant';
+    this.root.visible = false;
+    this.dormantTimer = 36 + Math.random() * 18;
+    this.huntTimer = 0;
+    this.retreatTimer = 0;
     this.path = [];
     this.pathTimer = 0;
     this.investigateTarget = null;
@@ -143,21 +153,65 @@ export class StalkerEntity {
     this.sensorTimer = 0;
   }
 
-  hearNoise(worldPos, loudness = 1.0, source = 'echo') {
+  _spawnFarFrom(playerPos) {
+    let best = null;
+    let bestD = -1;
+    for (let i = 0; i < 12; i++) {
+      const pick = this.patrolTiles[Math.floor(Math.random() * this.patrolTiles.length)];
+      if (!pick) continue;
+      const wp = tileToWorld(pick.c, pick.r);
+      const d = Math.hypot(wp.x - playerPos.x, wp.z - playerPos.z);
+      if (d > bestD) {
+        bestD = d;
+        best = wp;
+      }
+    }
+    if (best) {
+      this.pos.set(best.x, 0, best.z);
+      this.root.position.set(best.x, 0, best.z);
+    }
+  }
+
+  wakeUp(targetPos, playerPos = null, duration = 16, source = 'echo') {
+    if (this.mode === 'dormant' && playerPos) {
+      this._spawnFarFrom(playerPos);
+    }
+    this.mode = 'investigate';
+    this.root.visible = true;
+    this.investigateTarget = new THREE.Vector3(targetPos.x, 0, targetPos.z);
+    this.huntTimer = Math.max(this.huntTimer, duration);
+    this.memoryTimer = Math.max(this.memoryTimer, 6.5);
+    this.pathTimer = 0;
+    if (source === 'sensor') {
+      this.lastCause = 'sensor';
+      this.sensorTimer = 10.0;
+    }
+  }
+
+  hearNoise(worldPos, loudness = 1.0, source = 'echo', playerPos = null) {
+    // Мелкий шум (шаги в луже, открытие шкафа, подбор предохранителя) НЕ будит спящее «Эхо»
+    if (this.mode === 'dormant') {
+      if (source === 'sensor' || loudness >= 1.8) {
+        this.wakeUp(worldPos, playerPos, source === 'sensor' ? 17 : 14, source);
+      }
+      return;
+    }
+    if (this.mode === 'retreat') return;
     const dist = Math.hypot(worldPos.x - this.pos.x, worldPos.z - this.pos.z);
-    if (dist > 17 * loudness) return;
+    if (dist > 18 * Math.max(0.8, loudness)) return;
     this.investigateTarget = new THREE.Vector3(worldPos.x, 0, worldPos.z);
     if (source === 'sensor') {
       this.lastCause = 'sensor';
-      this.sensorTimer = 8.0;
+      this.sensorTimer = 9.0;
     }
-    if (loudness >= 1.45) {
-      this.mode = dist < 7.5 ? 'chase' : 'investigate';
+    if (loudness >= 1.75 && dist < 8.5) {
+      this.mode = 'chase';
+      this.memoryTimer = Math.max(this.memoryTimer, 4.8);
     } else if (this.mode !== 'chase') {
       this.mode = 'investigate';
+      this.memoryTimer = Math.max(this.memoryTimer, 4.2);
     }
     this.pathTimer = 0;
-    this.memoryTimer = Math.max(this.memoryTimer, loudness >= 1.45 ? 5.5 : 4.0);
   }
 
   _hasLineOfSight(playerPos, isSolidAt) {
@@ -181,6 +235,36 @@ export class StalkerEntity {
       if (this.sensorTimer <= 0) this.lastCause = 'echo';
     }
 
+    // Фаза тишины: «Эхо» не маячит перед глазами, не дёргает свет и не трясёт экран
+    if (this.mode === 'dormant') {
+      this.root.visible = false;
+      this.moving = false;
+      this.lungeActive = false;
+      this.dormantTimer -= dt;
+      if (this.dormantTimer <= 0) {
+        this.wakeUp(playerPos, playerPos, 13 + Math.random() * 6, 'echo');
+        audio.playSpotStinger();
+      }
+      return { dist: 999, canSee: false, mode: 'dormant', stepped: false, lunging: false };
+    }
+
+    // Фаза отступления: быстро уходит в тень и снова даёт передышку
+    if (this.mode === 'retreat') {
+      this.retreatTimer -= dt;
+      const fade = Math.max(0, Math.min(1, this.retreatTimer / 2.2));
+      for (let i = 0; i < this.cloudSprites.length; i++) {
+        this.cloudSprites[i].material.opacity *= 0.92;
+      }
+      if (this.retreatTimer <= 0 || fade <= 0.02) {
+        this.mode = 'dormant';
+        this.root.visible = false;
+        this.spottedPlayed = false;
+        this.path = [];
+        this.dormantTimer = 26 + Math.random() * 18;
+        return { dist: 999, canSee: false, mode: 'dormant', stepped: false, lunging: false };
+      }
+    }
+
     const dx = playerPos.x - this.pos.x;
     const dz = playerPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
@@ -190,12 +274,15 @@ export class StalkerEntity {
       return !isWalkable(t.col, t.row);
     };
 
-    // «Эхо» не видит, но чувствует близкий свет фонаря и шаги не в приседе
-    const senseRange = playerState.crouching
-      ? (playerState.flashlightOn ? 3.5 : 1.9)
-      : (playerState.flashlightOn ? 8.5 : 4.8);
+    // Если игрок спрятался в шкафу с выключенным фонарём — «Эхо» теряет след и проходит мимо
+    const hiddenSafe = Boolean(playerState.hiding) && !playerState.flashlightOn;
+    const senseRange = hiddenSafe
+      ? 0
+      : playerState.crouching
+        ? (playerState.flashlightOn ? 3.8 : 1.7)
+        : (playerState.flashlightOn ? 8.8 : 4.6);
 
-    const sensesPlayer = dist < senseRange && this._hasLineOfSight(playerPos, isSolidAt);
+    const sensesPlayer = !hiddenSafe && this.mode !== 'retreat' && dist < senseRange && this._hasLineOfSight(playerPos, isSolidAt);
 
     if (sensesPlayer) {
       if (this.mode !== 'chase' && !this.spottedPlayed) {
@@ -203,21 +290,29 @@ export class StalkerEntity {
         this.spottedPlayed = true;
       }
       this.mode = 'chase';
-      this.memoryTimer = playerState.crouching ? 3.2 : 5.5;
+      this.huntTimer = Math.max(this.huntTimer, 8.0);
+      this.memoryTimer = playerState.crouching ? 2.6 : 4.5;
       this.investigateTarget = new THREE.Vector3(playerPos.x, 0, playerPos.z);
     } else if (this.mode === 'chase') {
-      this.memoryTimer -= dt;
+      this.memoryTimer -= dt * (hiddenSafe ? 1.8 : 1.0);
       if (this.memoryTimer <= 0) {
-        this.mode = 'patrol';
+        this.mode = 'investigate';
         this.spottedPlayed = false;
-        this.path = [];
+        this.memoryTimer = 3.2;
       }
     } else if (this.mode === 'investigate') {
+      this.huntTimer -= dt * (hiddenSafe ? 1.65 : 1.0);
       this.memoryTimer -= dt;
-      if (this.memoryTimer <= 0) {
-        this.mode = 'patrol';
-        this.investigateTarget = null;
+      if (this.huntTimer <= 0) {
+        this.mode = 'retreat';
+        this.retreatTimer = 2.4;
         this.path = [];
+      } else if (this.memoryTimer <= 0) {
+        // Осматривает соседний тайл и вскоре отступает
+        const pick = this.patrolTiles[Math.floor(Math.random() * this.patrolTiles.length)];
+        if (pick) this.investigateTarget = new THREE.Vector3(pick.c * 3.6, 0, pick.r * 3.6);
+        this.memoryTimer = 3.8;
+        this.pathTimer = 0;
       }
     }
 
@@ -228,11 +323,11 @@ export class StalkerEntity {
 
       if (this.mode === 'chase' || (this.mode === 'investigate' && this.investigateTarget)) {
         goal = worldToTile(this.investigateTarget.x, this.investigateTarget.z);
-        this.pathTimer = this.mode === 'chase' ? 0.32 : 0.7;
+        this.pathTimer = this.mode === 'chase' ? 0.34 : 0.72;
       } else {
         const pick = this.patrolTiles[Math.floor(Math.random() * this.patrolTiles.length)];
-        goal = { col: pick.c, row: pick.r };
-        this.pathTimer = 1.6;
+        goal = pick ? { col: pick.c, row: pick.r } : null;
+        this.pathTimer = 1.4;
       }
 
       if (goal) {
@@ -240,9 +335,12 @@ export class StalkerEntity {
       }
     }
 
-    let speed = 1.4;
+    let speed = 1.85;
     if (this.mode === 'investigate') {
-      speed = 2.15;
+      speed = 2.2;
+      this.lungeActive = false;
+    } else if (this.mode === 'retreat') {
+      speed = 2.6;
       this.lungeActive = false;
     } else if (this.mode === 'chase') {
       this.lungeCooldown -= dt;
@@ -254,18 +352,14 @@ export class StalkerEntity {
         }
       } else if (sensesPlayer && dist > 2.6 && dist < 8.0 && this.lungeCooldown <= 0) {
         this.lungeActive = true;
-        this.lungeTimer = 0.75 + Math.random() * 0.3;
+        this.lungeTimer = 0.7 + Math.random() * 0.25;
         audio.playSpotStinger();
       }
-      // Скорость ВСЕГДА ниже спринта игрока (4.55) — от «Эха» можно реально убежать и спрятаться
       const baseChase = 2.85 + playerState.fusesInstalled * 0.14;
       speed = this.lungeActive ? Math.min(3.85, baseChase + 0.8) : baseChase;
-    } else {
-      this.lungeActive = false;
     }
 
     this.moving = false;
-    // При близкой прямой видимости/слышимости идём напрямую на игрока с проверкой стен
     if (sensesPlayer && dist < 5.0 && dist > 0.2) {
       const vx = dx / dist;
       const vz = dz / dist;
@@ -296,26 +390,28 @@ export class StalkerEntity {
       }
     }
 
-    // Обновляем клубящийся дым аномалии с разнонаправленным вращением и дыханием
+    this.root.visible = true;
     this.root.position.set(this.pos.x, 0, this.pos.z);
-    const chaseBoost = this.mode === 'chase' ? 1.25 : 1.0;
-    const flick = this.mode === 'chase' ? 0.9 + Math.sin(this.time * 19.0) * 0.1 : 1.0;
-    for (let i = 0; i < this.cloudSprites.length; i++) {
-      const sp = this.cloudSprites[i];
-      const isCore = i < 2;
-      const ph = this.time * (1.8 + i * 0.55) + i * 1.9;
-      sp.position.x = Math.sin(ph) * (isCore ? 0.08 : 0.16) * chaseBoost;
-      sp.position.z = Math.cos(ph * 0.78) * (isCore ? 0.08 : 0.16) * chaseBoost;
-      sp.position.y = (isCore ? 0.88 + i * 0.44 : 1.05 + (i - 2) * 0.36) + Math.sin(ph * 1.2) * 0.09;
-      const sc = (isCore ? 1.05 + i * 0.2 : 1.48 + (i - 2) * 0.28) * (1 + Math.sin(ph * 1.4) * 0.08) * (dist < 4.0 ? 1.12 : 1.0);
-      sp.scale.set(sc, sc * (isCore ? 1.38 : 1.22), 1);
-      sp.material.rotation += dt * (i % 2 === 0 ? 0.28 : -0.34) * chaseBoost;
-      sp.material.opacity = (isCore ? (this.mode === 'chase' ? 0.90 : 0.72) - i * 0.12 : (this.mode === 'chase' ? 0.52 : 0.34) - (i - 2) * 0.08) * flick;
+    if (this.mode !== 'retreat') {
+      const chaseBoost = this.mode === 'chase' ? 1.2 : 1.0;
+      const flick = this.mode === 'chase' ? 0.9 + Math.sin(this.time * 19.0) * 0.1 : 1.0;
+      for (let i = 0; i < this.cloudSprites.length; i++) {
+        const sp = this.cloudSprites[i];
+        const isCore = i < 2;
+        const ph = this.time * (1.8 + i * 0.55) + i * 1.9;
+        sp.position.x = Math.sin(ph) * (isCore ? 0.08 : 0.15) * chaseBoost;
+        sp.position.z = Math.cos(ph * 0.78) * (isCore ? 0.08 : 0.15) * chaseBoost;
+        sp.position.y = (isCore ? 0.88 + i * 0.44 : 1.05 + (i - 2) * 0.36) + Math.sin(ph * 1.2) * 0.09;
+        const sc = (isCore ? 0.95 + i * 0.18 : 1.38 + (i - 2) * 0.24) * (1 + Math.sin(ph * 1.4) * 0.08);
+        sp.scale.set(sc, sc * (isCore ? 1.38 : 1.22), 1);
+        sp.material.rotation += dt * (i % 2 === 0 ? 0.24 : -0.30) * chaseBoost;
+        sp.material.opacity = (isCore ? (this.mode === 'chase' ? 0.78 : 0.56) - i * 0.12 : (this.mode === 'chase' ? 0.42 : 0.24) - (i - 2) * 0.06) * flick;
+      }
     }
 
     let stepped = false;
     if (this.moving) {
-      const stepPeriod = this.lungeActive ? 0.32 : (this.mode === 'chase' ? 0.45 : (this.mode === 'investigate' ? 0.72 : 1.05));
+      const stepPeriod = this.lungeActive ? 0.34 : (this.mode === 'chase' ? 0.46 : (this.mode === 'investigate' ? 0.74 : 0.95));
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
         this.stepTimer = stepPeriod * (0.9 + Math.random() * 0.2);
@@ -323,7 +419,7 @@ export class StalkerEntity {
       }
     }
 
-    return { dist, canSee: sensesPlayer, mode: this.mode, stepped, lunging: this.lungeActive };
+    return { dist: this.mode === 'retreat' ? 999 : dist, canSee: sensesPlayer, mode: this.mode, stepped, lunging: this.lungeActive };
   }
 
   dispose() {}

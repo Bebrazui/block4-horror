@@ -10,9 +10,9 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0c0b'/%3E%3Crect x='5' y='5' width='22' height='22' fill='none' stroke='%23a8874b' stroke-width='2'/%3E%3Cpath d='M12 10h6a3 3 0 0 1 0 6h-6zm0 6h7a3 3 0 0 1 0 6h-7z' fill='%23dcd8cf'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-DgobLJI-.js"></script>
+    <script type="module" crossorigin src="./assets/index-ScQz8l5C.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/three-CGrT8PvG.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-EfTzidlJ.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-Bo0dCu3k.css">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -73,6 +73,9 @@
         </button>
       </div>
     </div>
+
+    <!-- Щели жалюзи при прятках внутри шкафа -->
+    <div id="hide-overlay" class="hide-overlay hidden"></div>
 
     <!-- Минимальный игровой HUD (без текстовых инструкций и плашек) -->
     <div id="hud" class="hud hidden">
@@ -282,6 +285,7 @@
             <button id="dbg-fuses" class="inv-action" type="button">+3 предохранителя</button>
             <button id="dbg-stones" class="inv-action" type="button">+5 камней</button>
             <button id="dbg-open-door" class="inv-action" type="button">Открыть лифт/шлюз</button>
+            <button id="dbg-wake" class="inv-action" type="button">Разбудить Эхо</button>
             <button id="dbg-kill" class="inv-action" type="button">Экран смерти</button>
           </div>
           <div class="debug-group-label">Телепорт · Секция II</div>

@@ -860,6 +860,16 @@ html.is-touch .hud-corner {
   gap: 6px;
 }
 
+.hide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(6, 6, 6, 0.96) 0%, rgba(6, 6, 6, 0.85) 14%, transparent 28%, transparent 72%, rgba(6, 6, 6, 0.85) 86%, rgba(6, 6, 6, 0.96) 100%),
+    repeating-linear-gradient(180deg, rgba(6, 6, 6, 0.95) 0px, rgba(6, 6, 6, 0.95) 26px, transparent 26px, transparent 42px);
+}
+
 .debug-group-label {
   font-size: 11px;
   color: var(--text-muted);
