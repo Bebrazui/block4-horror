@@ -2227,6 +2227,228 @@ export function createMicGrilleMaterial() {
   });
 }
 
+// Текстура старого печатного листа-журнала (складка, сырые пятна, штамп, строки)
+export function createNotePaperMaterial() {
+  return cached('notePaper', () => {
+    const w = 256;
+    const h = 340;
+    const rand = mulberry32(7731);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#bfb498';
+    ctx.fillRect(0, 0, w, h);
+
+    // Пожелтевшие края и пятна сырости
+    const edgeG = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.25, w * 0.5, h * 0.5, h * 0.62);
+    edgeG.addColorStop(0, 'rgba(180, 168, 138, 0)');
+    edgeG.addColorStop(1, 'rgba(92, 76, 52, 0.52)');
+    ctx.fillStyle = edgeG;
+    ctx.fillRect(0, 0, w, h);
+
+    drawStains(ctx, w, h, rand, 10, 62, 50, 34, 0.22, 1.1);
+
+    // Горизонтальный сгиб листа посередине
+    const foldG = ctx.createLinearGradient(0, h * 0.48, 0, h * 0.53);
+    foldG.addColorStop(0, 'rgba(40, 34, 24, 0)');
+    foldG.addColorStop(0.5, 'rgba(40, 34, 24, 0.28)');
+    foldG.addColorStop(1, 'rgba(255, 248, 224, 0.16)');
+    ctx.fillStyle = foldG;
+    ctx.fillRect(0, h * 0.48, w, h * 0.05);
+
+    // Штамп и шапка документа
+    ctx.strokeStyle = 'rgba(98, 36, 30, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(22, 22, 84, 30);
+    ctx.fillStyle = 'rgba(98, 36, 30, 0.62)';
+    ctx.font = 'bold 14px "Courier New", Consolas, monospace';
+    ctx.fillText('БЛОК 4', 32, 42);
+
+    ctx.fillStyle = 'rgba(34, 30, 26, 0.72)';
+    ctx.font = 'bold 11px "Courier New", Consolas, monospace';
+    ctx.fillText('СМЕНА № 14', 128, 36);
+    ctx.fillRect(22, 66, w - 44, 1.5);
+
+    // Строки текста (с естественной разной длиной и пробелами)
+    ctx.fillStyle = 'rgba(32, 28, 24, 0.62)';
+    let y = 88;
+    for (let i = 0; i < 14; i++) {
+      if (i === 5 || i === 10) { y += 10; continue; }
+      const lw = 115 + rand() * 88;
+      let x = 22;
+      while (x < 22 + lw) {
+        const seg = 14 + rand() * 34;
+        ctx.fillRect(x, y, Math.min(seg, 22 + lw - x), 4);
+        x += seg + 6 + rand() * 5;
+      }
+      y += 15;
+    }
+
+    // Косой мазок подписи снизу справа
+    ctx.strokeStyle = 'rgba(30, 32, 46, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(148, 304);
+    ctx.quadraticCurveTo(176, 288, 194, 302);
+    ctx.quadraticCurveTo(208, 308, 224, 294);
+    ctx.stroke();
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.94,
+      metalness: 0.01,
+      emissive: 0x262219,
+      emissiveIntensity: 0.24,
+    });
+  });
+}
+
+// Перфорированные жалюзи вентиляционной решётки (глубокая тень между ламелями)
+export function createVentGrilleMaterial() {
+  return cached('ventGrille', () => {
+    const w = 256;
+    const h = 128;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#070707';
+    ctx.fillRect(0, 0, w, h);
+
+    // Внешняя металлическая рамка
+    ctx.strokeStyle = '#363530';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+
+    // Поперечные ламели жалюзи с мягким градиентом верхней кромки
+    for (let y = 18; y < h - 14; y += 13) {
+      const g = ctx.createLinearGradient(0, y, 0, y + 8);
+      g.addColorStop(0, '#41403b');
+      g.addColorStop(0.45, '#252420');
+      g.addColorStop(1, '#090908');
+      ctx.fillStyle = g;
+      ctx.fillRect(14, y, w - 28, 7);
+    }
+
+    // Две вертикальные перемычки-тяги
+    ctx.fillStyle = '#2d2c28';
+    ctx.fillRect(w * 0.34, 14, 6, h - 28);
+    ctx.fillRect(w * 0.66 - 6, 14, 6, h - 28);
+
+    // Угловые винты рамки
+    for (const [rx, ry] of [[10, 10], [w - 10, 10], [10, h - 10], [w - 10, h - 10]]) {
+      ctx.fillStyle = '#181715';
+      ctx.beginPath(); ctx.arc(rx, ry, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#525049';
+      ctx.beginPath(); ctx.arc(rx - 0.5, ry - 0.5, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.78,
+      metalness: 0.34,
+      envMapIntensity: 0.16,
+    });
+  });
+}
+
+// Лицевая панель главного электрощитка: трафарет 380В, шкала вольтметра, заклёпки, потёртость
+export function createPanelFaceMaterial() {
+  return cached('panelFace', () => {
+    const w = 512;
+    const h = 560;
+    const rand = mulberry32(6019);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+
+    // Старая серо-болотная эмаль электрошкафа
+    ctx.fillStyle = '#2f322c';
+    ctx.fillRect(0, 0, w, h);
+    drawStains(ctx, w, h, rand, 18, 22, 20, 18, 0.32, 1.4);
+
+    // Внутренний утопленный шов дверцы
+    ctx.strokeStyle = 'rgba(10, 10, 9, 0.9)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+    ctx.strokeStyle = 'rgba(88, 90, 80, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(26, 26, w - 52, h - 52);
+
+    // Утопленная тёмная ниша под 3 предохранителя
+    ctx.fillStyle = '#181816';
+    ctx.fillRect(62, 178, w - 124, 210);
+    ctx.strokeStyle = '#3d3e38';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(62, 178, w - 124, 210);
+
+    // Трафаретная предупредительная надпись сверху (тот же шрифт, что на стенах)
+    ctx.fillStyle = 'rgba(156, 118, 52, 0.72)';
+    ctx.fillRect(66, 62, 176, 66);
+    ctx.fillStyle = '#181612';
+    ctx.font = 'bold 34px "Courier New", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('380 В', 154, 96);
+    ctx.font = 'bold 14px "Courier New", Consolas, monospace';
+    ctx.fillText('ОПАСНО', 154, 118);
+
+    // Аналоговый вольтметр сверху справа
+    ctx.fillStyle = '#171715';
+    ctx.beginPath(); ctx.arc(366, 98, 52, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#aca58f';
+    ctx.beginPath(); ctx.arc(366, 98, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#201e1a';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 8; i++) {
+      const a = Math.PI * 1.15 + (i / 8) * Math.PI * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(366 + Math.cos(a) * 28, 108 + Math.sin(a) * 28);
+      ctx.lineTo(366 + Math.cos(a) * 36, 108 + Math.sin(a) * 36);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#8f2d2a';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(366, 108);
+    ctx.lineTo(340, 82);
+    ctx.stroke();
+    ctx.fillStyle = '#1b1a18';
+    ctx.font = 'bold 14px "Courier New", Consolas, monospace';
+    ctx.fillText('V', 366, 126);
+
+    // Подписи секций I / II / III под гнездами
+    ctx.fillStyle = 'rgba(176, 168, 146, 0.74)';
+    ctx.font = 'bold 20px "Courier New", Consolas, monospace';
+    for (let i = 0; i < 3; i++) {
+      ctx.fillText(['I', 'II', 'III'][i], 118 + i * 138, 412);
+    }
+
+    // Нижняя маркировочная плашка
+    ctx.fillStyle = 'rgba(138, 130, 108, 0.56)';
+    ctx.font = 'bold 18px "Courier New", Consolas, monospace';
+    ctx.fillText('ЩИТ ЛИФТА · Б-4', w * 0.5, 498);
+
+    // Заклёпки по краям
+    for (const [rx, ry] of [[38, 38], [w - 38, 38], [38, h - 38], [w - 38, h - 38], [38, h * 0.5], [w - 38, h * 0.5]]) {
+      ctx.fillStyle = '#141412';
+      ctx.beginPath(); ctx.arc(rx, ry, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#50524a';
+      ctx.beginPath(); ctx.arc(rx - 1, ry - 1, 3.6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.76,
+      metalness: 0.32,
+      envMapIntensity: 0.18,
+    });
+  });
+}
+
 // Реалистичная оптика отражателя фонарика: яркое ядро (hotspot) + мягкая корона + широкая засветка (spill) без жёсткого круга
 export function createFlashlightGoboTexture() {
   const size = 256;

@@ -343,6 +343,156 @@ mobileRenderRefs = { bloomPass, flashlight };
 const nearGlow = new THREE.PointLight(0xdfd3ba, 0.62, 5.2, 1.7);
 scene.add(nearGlow);
 
+// Лёгкий объёмный конус луча фонарика в сыром тумане (1 меш, 0 теней, мягкое затухание по краям)
+const beamGeo = new THREE.CylinderGeometry(0.06, 2.35, 8.2, 20, 1, true);
+beamGeo.translate(0, -4.1, 0);
+beamGeo.rotateX(-Math.PI * 0.5);
+const beamMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.FrontSide,
+  blending: THREE.AdditiveBlending,
+  uniforms: {
+    uColor: { value: new THREE.Color(0xefe4cc) },
+    uOpacity: { value: 0.055 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+    varying vec3 vViewDir;
+    void main() {
+      vUv = uv;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vNormalV = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mv.xyz);
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+    varying vec3 vViewDir;
+    void main() {
+      float along = smoothstep(0.0, 0.16, 1.0 - vUv.y) * smoothstep(0.0, 0.85, vUv.y);
+      float fresnel = pow(max(0.0, abs(dot(vNormalV, vViewDir))), 2.2);
+      gl_FragColor = vec4(uColor, along * fresnel * uOpacity);
+    }
+  `,
+});
+const flashBeam = new THREE.Mesh(beamGeo, beamMat);
+flashBeam.frustumCulled = false;
+scene.add(flashBeam);
+
+// Пул искр у мигающих ламп (24 частицы, 0 аллокаций каждый кадр)
+const SPARK_COUNT = 24;
+const sparkPos = new Float32Array(SPARK_COUNT * 3);
+const sparkVel = new Float32Array(SPARK_COUNT * 3);
+const sparkLife = new Float32Array(SPARK_COUNT);
+for (let i = 0; i < SPARK_COUNT; i++) sparkPos[i * 3 + 1] = -99;
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+const sparkPoints = new THREE.Points(
+  sparkGeo,
+  new THREE.PointsMaterial({ color: 0xe6b468, size: 0.042, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+sparkPoints.frustumCulled = false;
+scene.add(sparkPoints);
+let sparkCooldown = 1.4;
+
+// Пул пара у вентилей (Глава 2, 24 мягкие частицы)
+const STEAM_COUNT = 24;
+const steamPos = new Float32Array(STEAM_COUNT * 3);
+const steamVel = new Float32Array(STEAM_COUNT * 3);
+const steamLife = new Float32Array(STEAM_COUNT);
+for (let i = 0; i < STEAM_COUNT; i++) steamPos[i * 3 + 1] = -99;
+const steamGeo = new THREE.BufferGeometry();
+steamGeo.setAttribute('position', new THREE.BufferAttribute(steamPos, 3));
+const steamPoints = new THREE.Points(
+  steamGeo,
+  new THREE.PointsMaterial({ color: 0xb8beba, size: 0.48, transparent: true, opacity: 0.09, depthWrite: false })
+);
+steamPoints.frustumCulled = false;
+scene.add(steamPoints);
+let steamCooldown = 0.25;
+
+function updateAtmosphereFX(dt) {
+  if (!level) return;
+  let sDirty = false;
+  sparkCooldown -= dt;
+  if (sparkCooldown <= 0) {
+    sparkCooldown = 1.6 + Math.random() * 2.8;
+    const flickers = level.lamps.filter((l) => l.flicker && l.isOn);
+    if (flickers.length > 0) {
+      const lamp = flickers[Math.floor(Math.random() * flickers.length)];
+      let spawned = 0;
+      for (let i = 0; i < SPARK_COUNT && spawned < 5; i++) {
+        if (sparkLife[i] <= 0) {
+          sparkLife[i] = 0.25 + Math.random() * 0.35;
+          sparkPos[i * 3] = lamp.pos.x + (Math.random() - 0.5) * 0.55;
+          sparkPos[i * 3 + 1] = lamp.pos.y + 0.14;
+          sparkPos[i * 3 + 2] = lamp.pos.z + (Math.random() - 0.5) * 0.18;
+          sparkVel[i * 3] = (Math.random() - 0.5) * 1.6;
+          sparkVel[i * 3 + 1] = -0.3 + Math.random() * 0.9;
+          sparkVel[i * 3 + 2] = (Math.random() - 0.5) * 1.6;
+          spawned++;
+          sDirty = true;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    if (sparkLife[i] <= 0) continue;
+    sparkLife[i] -= dt;
+    if (sparkLife[i] <= 0) {
+      sparkPos[i * 3 + 1] = -99;
+    } else {
+      sparkVel[i * 3 + 1] -= 7.8 * dt;
+      sparkPos[i * 3] += sparkVel[i * 3] * dt;
+      sparkPos[i * 3 + 1] += sparkVel[i * 3 + 1] * dt;
+      sparkPos[i * 3 + 2] += sparkVel[i * 3 + 2] * dt;
+    }
+    sDirty = true;
+  }
+  if (sDirty) sparkGeo.attributes.position.needsUpdate = true;
+
+  let tDirty = false;
+  if (level.valves && level.valves.length > 0) {
+    steamCooldown -= dt;
+    if (steamCooldown <= 0) {
+      steamCooldown = 0.22 + Math.random() * 0.2;
+      const v = level.valves[Math.floor(Math.random() * level.valves.length)];
+      for (let i = 0; i < STEAM_COUNT; i++) {
+        if (steamLife[i] <= 0) {
+          steamLife[i] = 1.6 + Math.random() * 1.2;
+          steamPos[i * 3] = v.hitPos.x + (Math.random() - 0.5) * 0.18;
+          steamPos[i * 3 + 1] = v.hitPos.y + 0.15;
+          steamPos[i * 3 + 2] = v.hitPos.z + (Math.random() - 0.5) * 0.18;
+          steamVel[i * 3] = (Math.random() - 0.5) * 0.16;
+          steamVel[i * 3 + 1] = 0.42 + Math.random() * 0.22;
+          steamVel[i * 3 + 2] = (Math.random() - 0.5) * 0.16;
+          tDirty = true;
+          break;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < STEAM_COUNT; i++) {
+    if (steamLife[i] <= 0) continue;
+    steamLife[i] -= dt;
+    if (steamLife[i] <= 0) {
+      steamPos[i * 3 + 1] = -99;
+    } else {
+      steamPos[i * 3] += steamVel[i * 3] * dt;
+      steamPos[i * 3 + 1] += steamVel[i * 3 + 1] * dt;
+      steamPos[i * 3 + 2] += steamVel[i * 3 + 2] * dt;
+    }
+    tDirty = true;
+  }
+  if (tDirty) steamGeo.attributes.position.needsUpdate = true;
+}
+
 // Фиксированный пул из 3 PointLight на всю сцену (вместо 12!) — ~3× меньше нагрузки на GPU, 0 перекомпиляции шейдеров
 const lampLightPool = [0, 1, 2].map(() => {
   const pl = new THREE.PointLight(0x949186, 0, 12, 1.85);
@@ -451,6 +601,9 @@ const game = {
   bobTime: 0,
   bobBlend: 0,
   lastBobSign: 1,
+  camRollSway: 0,
+  camRollVel: 0,
+  camPitchLag: 0,
   stompShake: 0,
   stompSign: 1,
   heartPulse: 0,
@@ -506,6 +659,9 @@ function loadStage(stage, keepElapsed = false) {
   game.bobTime = 0;
   game.bobBlend = 0;
   game.lastBobSign = 1;
+  game.camRollSway = 0;
+  game.camRollVel = 0;
+  game.camPitchLag = 0;
   game.stompShake = 0;
   game.heartPulse = 0;
   game.prevEntityMode = 'patrol';
@@ -1566,6 +1722,14 @@ function updateFlashlight(dt, time) {
 
   flashLookTmp.copy(flashPosTmp).addScaledVector(flashDirCur, 6);
   flashlightTarget.position.copy(flashLookTmp);
+
+  // Синхронизируем объёмный конус луча в тумане с позицией, направлением и ЭМИ-помехами фонаря
+  flashBeam.visible = game.flashlightOn && intensity > 0.3 && game.phase !== 'jumpscare';
+  if (flashBeam.visible) {
+    flashBeam.position.copy(flashPosTmp);
+    flashBeam.lookAt(flashLookTmp);
+    beamMat.uniforms.uOpacity.value = Math.min(0.06, (intensity / 15.5) * 0.052);
+  }
 }
 
 function animate(now) {
@@ -1673,6 +1837,7 @@ function animate(now) {
     camera.updateProjectionMatrix();
 
     // Вырубающийся фонарь на полу мигает пару раз и гаснет в полную темноту
+    flashBeam.visible = false;
     const lightFade = p < 0.42 ? 1 : Math.max(0, 1 - (p - 0.42) / 0.42);
     const flicker = Math.sin(time * 48) * Math.sin(time * 19) > -0.15 ? 1.0 : 0.06;
     flashlight.position.set(
@@ -1870,15 +2035,32 @@ function animate(now) {
       camera.updateProjectionMatrix();
     }
 
+    // Покачивание камеры при поворотах на уровне bodycam (инерционный завал в поворот, микро-проседание на резких разворотах)
+    const yawDiff = game.targetYaw - game.yaw;
+    const pitchDiff = game.targetPitch - game.pitch;
+    const yawSpeed = Math.max(-2.8, Math.min(2.8, yawDiff / Math.max(dt, 0.016) * 0.14));
+    const targetRoll = -Math.max(-0.068, Math.min(0.068, yawSpeed * 0.028));
+    const rAccel = (targetRoll - game.camRollSway) * 52 - game.camRollVel * 11.5;
+    game.camRollVel += rAccel * dt;
+    game.camRollSway += game.camRollVel * dt;
+
+    const pitchLagTarget = Math.max(-0.024, Math.min(0.024, pitchDiff * 0.22));
+    game.camPitchLag += (pitchLagTarget - game.camPitchLag) * Math.min(1, dt * 10);
+
+    const turnEnergy = Math.min(1, (Math.abs(yawDiff) + Math.abs(pitchDiff)) * 2.2);
+    const bodycamDriftX = Math.sin(time * 0.95) * 0.008 + Math.sin(time * 2.1) * 0.003;
+    const bodycamDriftY = Math.sin(time * 1.35 + 0.7) * 0.007 - turnEnergy * 0.012;
+    const bodycamRoll = Math.sin(time * 0.72) * 0.0045 + game.camRollSway;
+
     camera.position.set(
-      game.pos.x + rightTmp.x * (bobX + tremorX),
-      game.eyeHeight + bobY + tremorY + stompDip,
-      game.pos.z + rightTmp.z * (bobX + tremorX)
+      game.pos.x + rightTmp.x * (bobX + tremorX + bodycamDriftX),
+      game.eyeHeight + bobY + tremorY + stompDip + bodycamDriftY,
+      game.pos.z + rightTmp.z * (bobX + tremorX + bodycamDriftX)
     );
     camera.rotation.set(
-      game.pitch + game.crouchDipPitch + tremorY * 1.2 + stompPitch,
+      game.pitch + game.crouchDipPitch + game.camPitchLag + tremorY * 1.2 + stompPitch,
       game.yaw + tremorX * 0.9,
-      -bobX * 0.08 + tremorRoll + stompRoll
+      -bobX * 0.12 + bodycamRoll + tremorRoll + stompRoll
     );
 
     const vigOp = 0.54 + danger * 0.36 + (1 - game.stamina) * 0.12 + game.heartPulse * 0.12 + game.threatCharge * 0.25;
@@ -1903,6 +2085,7 @@ function animate(now) {
     if (isTouch) syncTouchButtons();
 
     updateFlashlight(dt, time);
+    updateAtmosphereFX(dt);
     if (settings.dust) dust.update(dt, time, camera, game.pos, game.flashlightOn, flashlight.intensity, flashlight.position, flashDirCur, level.lamps);
     audio.updateListener(camera);
     const beat = audio.update(dt, {

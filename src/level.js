@@ -20,6 +20,9 @@ import {
   createFloorGrimeTexture,
   createSensorFaceMaterial,
   createMicGrilleMaterial,
+  createNotePaperMaterial,
+  createVentGrilleMaterial,
+  createPanelFaceMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -314,28 +317,15 @@ function createDetailedFuse(mats) {
   return { group: g, haloColor: 0xb88f46 };
 }
 
-// Проработанный печатный лист-журнал (сюжетная записка)
-function createNoteMesh(wx, wz, y, rotY = 0) {
+// Проработанный печатный лист-журнал (сюжетная записка с настоящей текстурой бумаги, сгиба и штампа)
+function createNoteMesh(wx, wz, y, rotY = 0, paperMat = null) {
   const g = new THREE.Group();
   g.position.set(wx, y, wz);
   g.rotation.y = rotY;
 
-  const paperMat = new THREE.MeshStandardMaterial({
-    color: 0xc2b99f,
-    roughness: 0.92,
-    metalness: 0.02,
-    emissive: 0x3b3528,
-    emissiveIntensity: 0.32,
-  });
-  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.006, 0.3), paperMat);
+  const mat = paperMat || createNotePaperMaterial();
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.005, 0.3), mat);
   g.add(sheet);
-
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0x2c2924 });
-  for (let i = 0; i < 5; i++) {
-    const line = new THREE.Mesh(new THREE.BoxGeometry(0.15 - (i % 2) * 0.03, 0.002, 0.01), lineMat);
-    line.position.set(-0.01, 0.004, -0.09 + i * 0.042);
-    g.add(line);
-  }
   return g;
 }
 
@@ -417,6 +407,9 @@ export function buildLevel(scene, stage = 1) {
   const puddleMat = createPuddleMaterial();
   const sensorFaceMat = createSensorFaceMaterial();
   const micGrilleMat = createMicGrilleMaterial();
+  const notePaperMat = createNotePaperMaterial();
+  const ventGrilleMat = createVentGrilleMaterial();
+  const panelFaceMat = createPanelFaceMaterial();
   const lightConeTex = createLightConeTexture();
   const lightHaloTex = createLightHaloTexture();
   const contactShadowTex = createContactShadowTexture();
@@ -546,9 +539,10 @@ export function buildLevel(scene, stage = 1) {
   const grimeMatrices = [];
   // Батчинг всей статичной геометрии коридора в InstancedMesh (~450 draw calls -> ~13!)
   const trimBuckets = {
-    beam: [], duct: [], flangeDuct: [], pipe: [], hanger: [], flange: [],
+    beam: [], duct: [], flangeDuct: [], grille: [], pipe: [], hanger: [], flange: [],
     bbNS: [], bbEW: [], crownNS: [], crownEW: [], pilaster: [], cap: [], foot: [],
   };
+  const grilleGeo = new THREE.BoxGeometry(0.62, 0.032, 0.28);
   const hangerGeo = new THREE.BoxGeometry(0.04, 0.42, 0.04);
   const capGeo = new THREE.BoxGeometry(0.3, 0.14, 0.3);
   const footGeo = new THREE.BoxGeometry(0.3, 0.24, 0.3);
@@ -637,9 +631,7 @@ export function buildLevel(scene, stage = 1) {
           pushTr(trimBuckets.flangeDuct, wx - TILE * 0.47, WALL_H - 0.16, wz - TILE * 0.36);
 
           if (c % 2 === 0) {
-            const grille = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.03, 0.26), darkTrimMat);
-            grille.position.set(wx, WALL_H - 0.30, wz - TILE * 0.36);
-            levelGroup.add(grille);
+            pushTr(trimBuckets.grille, wx, WALL_H - 0.30, wz - TILE * 0.36);
           }
         }
 
@@ -828,6 +820,7 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(beamGeo, ceilMat, trimBuckets.beam, false);
   makeInstanced(ductGeo, metalMat, trimBuckets.duct, false);
   makeInstanced(flangeDuctGeo, darkTrimMat, trimBuckets.flangeDuct, false);
+  makeInstanced(grilleGeo, ventGrilleMat, trimBuckets.grille, false);
   makeInstanced(pipeGeo, pipeMat, trimBuckets.pipe, false);
   makeInstanced(hangerGeo, darkTrimMat, trimBuckets.hanger, false);
   makeInstanced(flangeGeo, darkTrimMat, trimBuckets.flange, false);
@@ -1324,7 +1317,7 @@ export function buildLevel(scene, stage = 1) {
       ox = wx + 0.22;
       oz = wz - 0.12;
     }
-    const mesh = createNoteMesh(ox, oz, y, rotY + 0.15);
+    const mesh = createNoteMesh(ox, oz, y, rotY + 0.15, notePaperMat);
     levelGroup.add(mesh);
     interactables.push({
       type: 'note',
@@ -1383,28 +1376,67 @@ export function buildLevel(scene, stage = 1) {
   };
 
   if (stage === 1) {
-    // Главный щиток питания на южной стене (11, 9)
+    // Детализированный главный щиток питания на южной стене (11, 9)
     const panelX = 11 * TILE;
-    const panelZ = 9 * TILE + TILE * 0.47;
+    const panelZ = 9 * TILE + TILE * 0.5 - 0.09;
     const panelGroup = new THREE.Group();
     panelGroup.position.set(panelX, 1.42, panelZ);
 
-    const panelBody = new THREE.Mesh(makeWorldBoxGeo(0.95, 1.05, 0.18, 1.1), metalMat);
+    // Основной металлический корпус + лицевая дверца с текстурой (380В, вольтметр, подписи I/II/III)
+    const panelBody = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.06, 0.18), darkTrimMat);
     panelGroup.add(panelBody);
+    const panelFront = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 1.04), panelFaceMat);
+    panelFront.rotation.y = Math.PI;
+    panelFront.position.z = -0.092;
+    panelGroup.add(panelFront);
 
+    // Боковые петли и ручка-защёлка
+    for (const hy of [-0.32, 0.32]) {
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.09, 8), chromeMat);
+      hinge.position.set(0.475, hy, -0.09);
+      panelGroup.add(hinge);
+    }
+    const latch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.03), chromeMat);
+    latch.position.set(-0.42, 0, -0.105);
+    panelGroup.add(latch);
+
+    // 3 гнезда под предохранители с латунными зажимами и индикатором статуса
     const slotMeshes = [];
     for (let i = 0; i < 3; i++) {
+      const sx = (i - 1) * 0.255;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.03), rubberMat);
+      base.position.set(sx, 0.01, -0.105);
+      panelGroup.add(base);
+
+      for (const jy of [-0.12, 0.12]) {
+        const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.036, 0.048), brassMat);
+        jaw.position.set(sx, 0.01 + jy, -0.125);
+        panelGroup.add(jaw);
+      }
+
       const slotMat = new THREE.MeshStandardMaterial({
         color: 0x1a1917,
         emissive: 0x8f2d2a,
-        emissiveIntensity: 0.9,
+        emissiveIntensity: 1.05,
         roughness: 0.4,
       });
-      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.08), slotMat);
-      slot.position.set((i - 1) * 0.26, 0.04, -0.09);
+      const slot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 12), slotMat);
+      slot.rotation.x = Math.PI * 0.5;
+      slot.position.set(sx, 0.22, -0.102);
       panelGroup.add(slot);
       slotMeshes.push(slotMat);
     }
+
+    // Нижние латунные сальники и силовые кабели, уходящие вниз в пол
+    for (const cx of [-0.26, -0.09, 0.22]) {
+      const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.055, 8), brassMat);
+      gland.position.set(cx, -0.555, -0.01);
+      panelGroup.add(gland);
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.88, 8), cableMat);
+      cable.position.set(cx, -1.0, -0.01);
+      panelGroup.add(cable);
+    }
+
     const panelLight = {
       color: new THREE.Color(0x8f2d2a),
       intensity: 1.4,
