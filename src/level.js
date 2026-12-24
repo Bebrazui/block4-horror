@@ -1949,7 +1949,7 @@ export function buildLevel(scene, stage = 1) {
   const elevGroup = new THREE.Group();
   const doorW = 0.85;
   const doorH = 2.62;
-  const pocketW = 0.72; // ширина стальных карманов по бокам проёма (±0.85..±1.57)
+  const pocketW = 1.04; // перекрывает весь проём тайла 3.6 м с заходом на соседние стены (±1.89 м — ноль щелей!)
   const slideDist = 0.74; // створки разъезжаются внутрь карманов, оставляя кромку 11 см как в настоящем грузовом лифте
 
   // 1. Детализированная проходимая 3D-кабина лифта (одинаковая на обеих главах — бесшовный подъём!)
@@ -2106,10 +2106,10 @@ export function buildLevel(scene, stage = 1) {
     stopCap.position.set(cpX, cpY - 0.115, cpZ + 0.042);
     elevGroup.add(stopCap);
 
-    // Коллайдеры стенок кабины + отключаемый коллайдер закрытых дверей
-    const backBox = { minX: wallX + cabinDepth - 0.06, maxX: wallX + cabinDepth + 0.25, minZ: elevZ - cabinHalfW - 0.1, maxZ: elevZ + cabinHalfW + 0.1 };
-    const northBox = { minX: elevX, maxX: wallX + cabinDepth + 0.2, minZ: elevZ - cabinHalfW - 0.2, maxZ: elevZ - cabinHalfW + 0.06 };
-    const southBox = { minX: elevX, maxX: wallX + cabinDepth + 0.2, minZ: elevZ + cabinHalfW - 0.06, maxZ: elevZ + cabinHalfW + 0.2 };
+    // Герметичные коллайдеры вокруг всей кабины и обоих боковых флангов тайла (12, 9) — за карту не выйти!
+    const backBox = { minX: wallX + cabinDepth - 0.06, maxX: wallX + 3.65, minZ: elevZ - 1.95, maxZ: elevZ + 1.95 };
+    const northBox = { minX: elevX - 0.14, maxX: wallX + 3.65, minZ: elevZ - 1.95, maxZ: elevZ - cabinHalfW + 0.06 };
+    const southBox = { minX: elevX - 0.14, maxX: wallX + 3.65, minZ: elevZ + cabinHalfW - 0.06, maxZ: elevZ + 1.95 };
     elevClosedCollider = { minX: elevX - 0.06, maxX: elevX + 0.14, minZ: elevZ - 0.96, maxZ: elevZ + 0.96, disabled: false };
     colliders.push(backBox, northBox, southBox, elevClosedCollider);
     wallBoxes.push(backBox, northBox, southBox);
@@ -2170,19 +2170,20 @@ export function buildLevel(scene, stage = 1) {
     const pCenterZ = elevZ + sgn * (doorW + pocketW * 0.5);
     // Передняя бронепанель кармана (прячет открытую створку!)
     frameParts.push(placeGeo(makeWorldBoxGeo(0.08, doorH, pocketW, 1.4), elevX - 0.04, doorH * 0.5, pCenterZ));
-    // Боковая стенка кармана до капитальной стены
-    frameParts.push(placeGeo(makeWorldBoxGeo(0.32, doorH, 0.06, 1.4), elevX + 0.14, doorH * 0.5, elevZ + sgn * (doorW + pocketW - 0.03)));
+    // Боковая стенка кармана перекрывает угол до соседней стены
+    frameParts.push(makeWorldBoxGeo(0.54, doorH, 0.08, 1.4));
+    placeGeo(frameParts[frameParts.length - 1], elevX + 0.23, doorH * 0.5, elevZ + sgn * (doorW + pocketW - 0.04));
     // Внутренний стальной откос проёма
     frameParts.push(placeGeo(new THREE.BoxGeometry(0.06, doorH + 0.04, 0.08), elevX - 0.06, doorH * 0.5, elevZ + sgn * (doorW + 0.02)));
     for (const by of [0.32, 0.92, 1.52, 2.12, 2.52]) {
       elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.024, 6), elevX - 0.095, by, elevZ + sgn * (doorW + 0.02), 0, 0, Math.PI * 0.5));
-      elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.024, 6), elevX - 0.09, by, elevZ + sgn * (doorW + pocketW - 0.08), 0, 0, Math.PI * 0.5));
+      elevBoltParts.push(placeGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.024, 6), elevX - 0.09, by, elevZ + sgn * (doorW + 0.64), 0, 0, Math.PI * 0.5));
     }
   }
   // Верхний короб привода от верха проёма прямо до потолка (никакой щели и торчащей полосы!)
   const headerH = WALL_H - doorH;
   const totalW = (doorW + pocketW) * 2;
-  frameParts.push(placeGeo(makeWorldBoxGeo(0.36, headerH, totalW + 0.04, 1.8), elevX + 0.10, doorH + headerH * 0.5, elevZ));
+  frameParts.push(placeGeo(makeWorldBoxGeo(0.56, headerH + 0.02, totalW + 0.08, 1.8), elevX + 0.20, doorH + headerH * 0.5, elevZ));
   elevGroup.add(new THREE.Mesh(mergeGeoList(frameParts), darkTrimMat));
 
   const elevSill = new THREE.Mesh(makeWorldBoxGeo(0.38, 0.036, 1.92, 1.4), darkMetalMat);
