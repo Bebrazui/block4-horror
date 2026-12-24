@@ -28,6 +28,8 @@ import {
   createRebarMaterial,
   createCallPanelMaterial,
   createCabinPanelMaterial,
+  createDiamondPlateMaterial,
+  createEmergencyPhoneMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -51,13 +53,13 @@ const MAPS = {
   2: [
     '#############',
     '#...#...#...#',
-    '#.#.#.#.#.#.#',
+    '#.#...#...#.#',
+    '#...#####...#',
+    '#.###...###.#',
     '#.....#.....#',
     '#.###...###.#',
     '#...#...#...#',
     '#.###.#.###.#',
-    '#...#...#...#',
-    '#.#...#...#.#',
     '#...#...#...#',
     '#############',
   ],
@@ -978,8 +980,8 @@ export function buildLevel(scene, stage = 1) {
       const wz = r * TILE;
 
       if (ACTIVE_MAP[r][c] === '#') {
-        // На 1-й главе оставляем тайл (12, 9) пустым под реальную проходимую кабину лифта
-        if (stage === 1 && c === 12 && r === 9) continue;
+        // На обеих главах оставляем тайл (12, 9) под единую проходимую кабину лифта (бесшовный подъём без экрана перехода)
+        if (c === 12 && r === 9) continue;
         const useStencil = stencilTargets.has(`${c},${r}`);
         const pickVar = (c * 7 + r * 13) % 4;
         const baseMat = useStencil
@@ -1472,12 +1474,12 @@ export function buildLevel(scene, stage = 1) {
       [1, 7, 'w', 'lk6', 'stone'],
     ]
     : [
-      [3, 1, 'n', 'lk7', 'battery'],
-      [7, 1, 'n', 'lk8', null],
-      [5, 5, 's', 'lk9', null],
-      [11, 3, 'e', 'lk10', 'stone'],
-      [1, 7, 'w', 'lk11', 'battery'],
-      [9, 7, 's', 'lk12', null],
+      [2, 1, 'n', 'lk7', 'battery'],
+      [10, 1, 'n', 'lk8', null],
+      [1, 9, 's', 'lk9', 'stone'],
+      [5, 9, 's', 'lk10', null],
+      [11, 5, 'e', 'lk11', 'battery'],
+      [1, 5, 'w', 'lk12', null],
     ];
   for (const [lc, lr, dir, id, loot] of lockerSpots) {
     if (!isWalkable(lc, lr)) continue;
@@ -1624,15 +1626,28 @@ export function buildLevel(scene, stage = 1) {
     });
   };
 
-  addCeilingLamp(1, 1, 0x8f2e26, 2.5, 11, false);
-  addCeilingLamp(6, 1, 0x949186, 2.6, 12, true);
-  addCeilingLamp(11, 1, 0x84897e, 2.2, 10, true);
-  addCeilingLamp(2, 5, 0x8d897c, 2.3, 11, true);
-  addCeilingLamp(6, 5, 0x989382, 2.8, 12, true);
-  addCeilingLamp(10, 5, 0x83887d, 2.1, 10, false);
-  addCeilingLamp(1, 9, 0x868276, 2.1, 10, true);
-  addCeilingLamp(6, 9, 0x8d897c, 2.4, 11, false);
-  addCeilingLamp(11, 9, 0x8f2e26, 2.7, 11, false);
+  if (stage === 1) {
+    addCeilingLamp(1, 1, 0x8f2e26, 2.5, 11, false);
+    addCeilingLamp(6, 1, 0x949186, 2.6, 12, true);
+    addCeilingLamp(11, 1, 0x84897e, 2.2, 10, true);
+    addCeilingLamp(2, 5, 0x8d897c, 2.3, 11, true);
+    addCeilingLamp(6, 5, 0x989382, 2.8, 12, true);
+    addCeilingLamp(10, 5, 0x83887d, 2.1, 10, false);
+    addCeilingLamp(1, 9, 0x868276, 2.1, 10, true);
+    addCeilingLamp(6, 9, 0x8d897c, 2.4, 11, false);
+    addCeilingLamp(11, 9, 0x8f2e26, 2.7, 11, false);
+  } else {
+    // Лампы 2-го этажа: центральная колонна на (6,5) не перекрывается
+    addCeilingLamp(1, 1, 0x84897e, 2.3, 11, true);
+    addCeilingLamp(6, 1, 0x8e989c, 2.8, 12, false);
+    addCeilingLamp(11, 1, 0x84897e, 2.3, 11, true);
+    addCeilingLamp(5, 5, 0x949186, 2.6, 12, true);
+    addCeilingLamp(7, 5, 0x8d897c, 2.6, 12, false);
+    addCeilingLamp(1, 5, 0x868276, 2.2, 10, true);
+    addCeilingLamp(11, 5, 0x83887d, 2.2, 10, false);
+    addCeilingLamp(1, 9, 0x8d897c, 2.3, 11, true);
+    addCeilingLamp(11, 9, 0x8f2e26, 2.6, 11, false);
+  }
 
   const addBoxProp = (wx, wz, w, h, d, mat, withCollider = true) => {
     const mesh = new THREE.Mesh(makeWorldBoxGeo(w, h, d, 1.4), mat);
@@ -1911,7 +1926,7 @@ export function buildLevel(scene, stage = 1) {
     addAcousticSensor(7, 9, 'south');
   } else {
     addAcousticSensor(5, 1, 'north');
-    addAcousticSensor(6, 7, 'north');
+    addAcousticSensor(6, 6, 'north');
     addAcousticSensor(7, 9, 'south');
   }
 
@@ -1925,19 +1940,28 @@ export function buildLevel(scene, stage = 1) {
   const pocketW = 0.72; // ширина стальных карманов по бокам проёма (±0.85..±1.57)
   const slideDist = 0.74; // створки разъезжаются внутрь карманов, оставляя кромку 11 см как в настоящем грузовом лифте
 
-  // 1. Реальная проходимая 3D-кабина лифта (Глава 1) или ниша выхода (Глава 2)
+  // 1. Детализированная проходимая 3D-кабина лифта (одинаковая на обеих главах — бесшовный подъём!)
   let cabinBtn2Target = null;
   let cabinBtn2Mat = null;
   let elevClosedCollider = null;
-  if (stage === 1) {
-    const cabinDepth = 2.08; // x: elevX..wallX+2.08 (можно спокойно зайти внутрь!)
+  let cabStripMat = null;
+  let cabGlowLight = null;
+  let cabFloorIndCanvas = null;
+  {
+    const cabinDepth = 2.08;
     const cabinMidX = wallX + 0.9;
     const cabinHalfW = 0.92;
-    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x242726, roughness: 0.76, metalness: 0.56, envMapIntensity: 0.18 });
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x262928, roughness: 0.72, metalness: 0.56, envMapIntensity: 0.20 });
+    const diamondFloorMat = createDiamondPlateMaterial();
 
-    // Пол, потолок, задняя и две боковые стенки кабины
+    // Рифлёный стальной пол отдельно от обшивки стен
+    const cabFloor = new THREE.Mesh(makeWorldBoxGeo(cabinDepth + 0.34, 0.04, cabinHalfW * 2 + 0.08, 1.0), diamondFloorMat);
+    cabFloor.position.set(cabinMidX, 0.02, elevZ);
+    cabFloor.receiveShadow = true;
+    elevGroup.add(cabFloor);
+
+    // Потолок, задняя и две боковые стенки кабины
     const cabShell = [
-      placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, 0.04, cabinHalfW * 2 + 0.08, 1.4), cabinMidX, 0.02, elevZ),
       placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, 0.05, cabinHalfW * 2 + 0.08, 1.4), cabinMidX, doorH + 0.02, elevZ),
       placeGeo(makeWorldBoxGeo(0.06, doorH + 0.04, cabinHalfW * 2 + 0.08, 1.4), wallX + cabinDepth, doorH * 0.5, elevZ),
       placeGeo(makeWorldBoxGeo(cabinDepth + 0.34, doorH + 0.04, 0.06, 1.4), cabinMidX, doorH * 0.5, elevZ - cabinHalfW),
@@ -1945,7 +1969,7 @@ export function buildLevel(scene, stage = 1) {
     ];
     elevGroup.add(new THREE.Mesh(mergeGeoList(cabShell), cabinMat));
 
-    // Вертикальные рёбра жёсткости по стенкам кабины
+    // Отбойники по низу, угловые уголки, рёбра жёсткости, клетка плафона, люк техобслуживания
     const ribGeos = [];
     for (let z = -0.72; z <= 0.72; z += 0.36) {
       ribGeos.push(placeGeo(new THREE.BoxGeometry(0.024, doorH - 0.1, 0.032), wallX + cabinDepth - 0.04, doorH * 0.5, elevZ + z));
@@ -1954,30 +1978,51 @@ export function buildLevel(scene, stage = 1) {
       ribGeos.push(placeGeo(new THREE.BoxGeometry(0.032, doorH - 0.1, 0.024), x, doorH * 0.5, elevZ - cabinHalfW + 0.04));
       ribGeos.push(placeGeo(new THREE.BoxGeometry(0.032, doorH - 0.1, 0.024), x, doorH * 0.5, elevZ + cabinHalfW - 0.04));
     }
+    // Нижние защитные отбойники вдоль трёх стен
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.024, 0.24, cabinHalfW * 2), wallX + cabinDepth - 0.042, 0.16, elevZ));
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(cabinDepth + 0.04, 0.24, 0.024), wallX + cabinDepth * 0.5, 0.16, elevZ - cabinHalfW + 0.042));
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(cabinDepth + 0.04, 0.24, 0.024), wallX + cabinDepth * 0.5, 0.16, elevZ + cabinHalfW - 0.042));
+    // Угловые стальные стойки
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.06, doorH, 0.06), wallX + cabinDepth - 0.05, doorH * 0.5, elevZ - cabinHalfW + 0.05));
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.06, doorH, 0.06), wallX + cabinDepth - 0.05, doorH * 0.5, elevZ + cabinHalfW - 0.05));
+    // Решётчатый плафон и защитные прутки
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(1.24, 0.03, 0.22), wallX + 0.95, doorH - 0.015, elevZ));
+    for (let x = wallX + 0.48; x <= wallX + 1.44; x += 0.19) {
+      ribGeos.push(placeGeo(new THREE.BoxGeometry(0.014, 0.018, 0.21), x, doorH - 0.042, elevZ));
+    }
+    // Потолочный люк и рамка техобслуживания на задней стене
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.56, 0.03, 0.56), wallX + 1.56, doorH - 0.02, elevZ));
+    ribGeos.push(placeGeo(new THREE.BoxGeometry(0.026, 0.56, 0.52), wallX + cabinDepth - 0.045, 1.65, elevZ));
     elevGroup.add(new THREE.Mesh(mergeGeoList(ribGeos), darkMetalMat));
 
-    // Поручни на задней и правой стене + слабый плафон внутри кабины
-    const railBack = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.46, 8), chromeMat);
+    // Жалюзи вентиляции вверху боковых стен
+    for (const sgn of [-1, 1]) {
+      const vent = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.16), ventGrilleMat);
+      vent.rotation.y = sgn < 0 ? 0 : Math.PI;
+      vent.position.set(wallX + 1.35, doorH - 0.26, elevZ + sgn * (cabinHalfW - 0.036));
+      elevGroup.add(vent);
+    }
+
+    // Хромированные поручни на задней и обеих боковых стенах с кронштейнами
+    const railBack = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.48, 8), chromeMat);
     railBack.rotation.x = Math.PI * 0.5;
-    railBack.position.set(wallX + cabinDepth - 0.11, 0.96, elevZ);
+    railBack.position.set(wallX + cabinDepth - 0.12, 0.96, elevZ);
     elevGroup.add(railBack);
     const railRight = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.56, 8), chromeMat);
     railRight.rotation.z = Math.PI * 0.5;
-    railRight.position.set(wallX + 1.0, 0.96, elevZ + cabinHalfW - 0.1);
+    railRight.position.set(wallX + 1.0, 0.96, elevZ + cabinHalfW - 0.105);
     elevGroup.add(railRight);
 
-    const cabStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(1.15, 0.022, 0.16),
-      new THREE.MeshBasicMaterial({ color: 0x7a8579 })
-    );
-    cabStrip.position.set(wallX + 0.95, doorH - 0.02, elevZ);
+    // Светящийся плафон и тёплая/холодная подсветка внутри кабины
+    cabStripMat = new THREE.MeshBasicMaterial({ color: stage === 1 ? 0x9fa892 : 0x8ea0aa });
+    const cabStrip = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.016, 0.14), cabStripMat);
+    cabStrip.position.set(wallX + 0.95, doorH - 0.032, elevZ);
     elevGroup.add(cabStrip);
-    // Мягкий интерьерный свет, чтобы панель этажей хорошо читалась внутри
-    const cabGlow = new THREE.PointLight(0x9ca898, 1.5, 4.0, 1.6);
-    cabGlow.position.set(wallX + 0.95, doorH - 0.18, elevZ);
-    elevGroup.add(cabGlow);
+    cabGlowLight = new THREE.PointLight(stage === 1 ? 0xb4b89c : 0x9cb4c2, 1.9, 4.4, 1.55);
+    cabGlowLight.position.set(wallX + 0.95, doorH - 0.22, elevZ);
+    elevGroup.add(cabGlowLight);
 
-    // Внутренний пульт управления кабины на левой (северной) стене
+    // Внутренний пульт этажей на левой (северной) стене
     const cpX = wallX + 0.56;
     const cpY = 1.24;
     const cpZ = elevZ - cabinHalfW + 0.055;
@@ -1988,8 +2033,48 @@ export function buildLevel(scene, stage = 1) {
     cpFace.position.set(cpX, cpY, cpZ + 0.032);
     elevGroup.add(cpFace);
 
-    // Кнопка 2-го этажа (подсвечивается после подачи питания), кнопка 1 и кнопка СТОП
-    cabinBtn2Mat = new THREE.MeshStandardMaterial({ color: 0x3b3832, emissive: 0x6b2822, emissiveIntensity: 0.45, roughness: 0.4, metalness: 0.4 });
+    // На правой стене — короб аварийной связи
+    const emBox = new THREE.Mesh(makeWorldBoxGeo(0.18, 0.28, 0.055, 0.6), darkTrimMat);
+    emBox.position.set(wallX + 0.62, 1.32, elevZ + cabinHalfW - 0.055);
+    elevGroup.add(emBox);
+    const emFace = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.25), createEmergencyPhoneMaterial());
+    emFace.rotation.y = Math.PI;
+    emFace.position.set(wallX + 0.62, 1.32, elevZ + cabinHalfW - 0.084);
+    elevGroup.add(emFace);
+
+    // Внутреннее табло этажа над входом (меняется с 1 на 2 во время подъёма)
+    cabFloorIndCanvas = document.createElement('canvas');
+    cabFloorIndCanvas.width = 128;
+    cabFloorIndCanvas.height = 64;
+    const fctx = cabFloorIndCanvas.getContext('2d');
+    fctx.fillStyle = '#141614';
+    fctx.fillRect(0, 0, 128, 64);
+    fctx.fillStyle = '#b49456';
+    fctx.font = 'bold 34px "Courier New", monospace';
+    fctx.textAlign = 'center';
+    fctx.textBaseline = 'middle';
+    fctx.fillText(stage === 1 ? '1' : '2', 64, 34);
+    const cabIndTex = new THREE.CanvasTexture(cabFloorIndCanvas);
+    cabIndTex.colorSpace = THREE.SRGBColorSpace;
+    const cabIndBox = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.28), darkMetalMat);
+    cabIndBox.position.set(elevX + 0.1, doorH - 0.18, elevZ);
+    elevGroup.add(cabIndBox);
+    const cabIndFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.24, 0.11),
+      new THREE.MeshBasicMaterial({ map: cabIndTex })
+    );
+    cabIndFace.rotation.y = Math.PI * 0.5;
+    cabIndFace.position.set(elevX + 0.128, doorH - 0.18, elevZ);
+    elevGroup.add(cabIndFace);
+
+    // Кнопка 2-го этажа, кнопка 1 и СТОП
+    cabinBtn2Mat = new THREE.MeshStandardMaterial({
+      color: 0x3b3832,
+      emissive: stage === 1 ? 0x6b2822 : 0x6f8a68,
+      emissiveIntensity: stage === 1 ? 0.45 : 0.85,
+      roughness: 0.4,
+      metalness: 0.4,
+    });
     const btn2Ring = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.018, 14), brassMat);
     btn2Ring.rotation.x = Math.PI * 0.5;
     btn2Ring.position.set(cpX + 0.025, cpY + 0.065, cpZ + 0.036);
@@ -2009,7 +2094,7 @@ export function buildLevel(scene, stage = 1) {
     stopCap.position.set(cpX, cpY - 0.115, cpZ + 0.042);
     elevGroup.add(stopCap);
 
-    // Коллайдеры стенок кабины (зад, север, юг) + отключаемый коллайдер закрытых дверей
+    // Коллайдеры стенок кабины + отключаемый коллайдер закрытых дверей
     const backBox = { minX: wallX + cabinDepth - 0.06, maxX: wallX + cabinDepth + 0.25, minZ: elevZ - cabinHalfW - 0.1, maxZ: elevZ + cabinHalfW + 0.1 };
     const northBox = { minX: elevX, maxX: wallX + cabinDepth + 0.2, minZ: elevZ - cabinHalfW - 0.2, maxZ: elevZ - cabinHalfW + 0.06 };
     const southBox = { minX: elevX, maxX: wallX + cabinDepth + 0.2, minZ: elevZ + cabinHalfW - 0.06, maxZ: elevZ + cabinHalfW + 0.2 };
@@ -2017,22 +2102,16 @@ export function buildLevel(scene, stage = 1) {
     colliders.push(backBox, northBox, southBox, elevClosedCollider);
     wallBoxes.push(backBox, northBox, southBox);
 
-    cabinBtn2Target = {
-      type: 'elevator_btn2',
-      label: 'Этаж 2',
-      hitPos: new THREE.Vector3(cpX + 0.025, cpY + 0.065, cpZ + 0.055),
-      radius: 1.25,
-      requiresOpenElevator: true,
-    };
-    interactables.push(cabinBtn2Target);
-  } else {
-    const daylight = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.72, doorH),
-      new THREE.MeshBasicMaterial({ color: 0x7a858a })
-    );
-    daylight.rotation.y = -Math.PI * 0.5;
-    daylight.position.set(wallX - 0.02, doorH * 0.5, elevZ);
-    elevGroup.add(daylight);
+    if (stage === 1) {
+      cabinBtn2Target = {
+        type: 'elevator_btn2',
+        label: 'Этаж 2',
+        hitPos: new THREE.Vector3(cpX + 0.025, cpY + 0.065, cpZ + 0.055),
+        radius: 1.25,
+        requiresOpenElevator: true,
+      };
+      interactables.push(cabinBtn2Target);
+    }
   }
 
   // 2. Две раздвижные створки с честной разбивкой UV (u: 0..0.5 и 0.5..1.0 на -X грани)
@@ -2151,7 +2230,7 @@ export function buildLevel(scene, stage = 1) {
 
   const elevatorTarget = {
     type: 'elevator',
-    label: stage === 1 ? 'Лифт закрыт' : 'Шлюз заблокирован',
+    label: stage === 1 ? 'Лифт закрыт' : 'Выйти из лифта',
     leafL: leafL.mesh,
     leafR: leafR.mesh,
     baseZL: leafL.baseZ,
@@ -2159,12 +2238,51 @@ export function buildLevel(scene, stage = 1) {
     slideDist,
     closedCollider: elevClosedCollider,
     btn2Mat: cabinBtn2Mat,
+    cabGlow: cabGlowLight,
+    cabStripMat,
+    wallX,
+    elevZ,
     open: false,
     openProgress: 0,
     hitPos: new THREE.Vector3(elevX - 0.2, 1.4, elevZ),
     radius: 1.5,
   };
   interactables.push(elevatorTarget);
+
+  // Отдельный выходной гермозатвор на 2-м этаже (северная стена тайла (6,1) — напротив лифта!)
+  let exitTarget = null;
+  if (stage === 2) {
+    const exX = 6 * TILE;
+    const exZ = 1 * TILE - TILE * 0.5 + 0.14;
+    const exW = 2.0;
+    const exH = 2.6;
+    const exDay = new THREE.Mesh(
+      new THREE.PlaneGeometry(exW, exH),
+      new THREE.MeshBasicMaterial({ color: 0x8ea0aa })
+    );
+    exDay.position.set(exX, exH * 0.5, exZ - 0.06);
+    levelGroup.add(exDay);
+    const exDoor = new THREE.Mesh(new THREE.BoxGeometry(exW, exH, 0.12), elevatorMat);
+    exDoor.position.set(exX, exH * 0.5, exZ);
+    levelGroup.add(exDoor);
+    const exFrame = [
+      placeGeo(makeWorldBoxGeo(0.22, exH + 0.1, 0.24, 1.4), exX - exW * 0.5 - 0.08, exH * 0.5, exZ + 0.02),
+      placeGeo(makeWorldBoxGeo(0.22, exH + 0.1, 0.24, 1.4), exX + exW * 0.5 + 0.08, exH * 0.5, exZ + 0.02),
+      placeGeo(makeWorldBoxGeo(exW + 0.36, WALL_H - exH, 0.26, 1.6), exX, exH + (WALL_H - exH) * 0.5, exZ + 0.02),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(exFrame), darkTrimMat));
+    exitTarget = {
+      type: 'exit_airlock',
+      label: 'Шлюз заблокирован',
+      mesh: exDoor,
+      open: false,
+      openProgress: 0,
+      baseY: exH * 0.5,
+      hitPos: new THREE.Vector3(exX, 1.4, exZ + 0.18),
+      radius: 1.6,
+    };
+    interactables.push(exitTarget);
+  }
 
   let panelTarget = null;
   const valves = [];
@@ -2383,10 +2501,10 @@ export function buildLevel(scene, stage = 1) {
     createNotePickup(11, 1, 'n1', true, 0, 0, -1.18);
     createNotePickup(1, 9, 'n2', true, Math.PI, 0, 1.18);
   } else {
-    // Глава 2: 2 запорных вентиля у стен (не пересекают потолочные лампы!)
+    // Глава 2: 2 запорных вентиля в дальних северных залах (напротив лифта!)
     const valveCoords = [
-      [11, 1, 'v1', 0, 0, -1.28],
-      [1, 9, 'v2', Math.PI, 0, 1.28],
+      [1, 1, 'v1', 0, 0, -1.28],
+      [11, 1, 'v2', 0, 0, -1.28],
     ];
     for (const [c, r, id, rotY, ox, oz] of valveCoords) {
       const wx = c * TILE + ox;
@@ -2412,9 +2530,9 @@ export function buildLevel(scene, stage = 1) {
       interactables.push(target);
     }
 
-    createBatteryPickup(6, 4, 'b3', 0, 0, -1.05);
-    createBatteryPickup(6, 9, 'b4', Math.PI, 0, 1.18);
-    createNotePickup(9, 9, 'n3', false, Math.PI, 0, 1.18);
+    createBatteryPickup(5, 4, 'b3', 0, 0, -1.18);
+    createBatteryPickup(7, 9, 'b4', Math.PI, 0, 1.18);
+    createNotePickup(3, 7, 'n3', false, 0, 0, -1.18);
   }
 
   return {
@@ -2431,13 +2549,16 @@ export function buildLevel(scene, stage = 1) {
     disposableMats: [...Array.from(chippedMatCache.values()), lockerInnerMat],
     patrolTiles,
     elevatorTarget,
+    exitTarget,
     elevIndicatorMat,
-    elevatorLamp: lamps[lamps.length - 1],
+    elevatorLamp: stage === 1 ? lamps[lamps.length - 1] : lamps[1],
     panelTarget,
     valves,
-    spawnPlayer: { x: 1 * TILE, z: 1 * TILE, yaw: -Math.PI * 0.5 },
+    spawnPlayer: stage === 1
+      ? { x: 1 * TILE, z: 1 * TILE, yaw: -Math.PI * 0.5 }
+      : { x: 11 * TILE, z: 9 * TILE, yaw: Math.PI * 0.5 },
     spawnEntity: stage === 1
       ? { x: 10 * TILE, z: 5 * TILE }
-      : { x: 10 * TILE, z: 3 * TILE },
+      : { x: 1 * TILE, z: 5 * TILE },
   };
 }

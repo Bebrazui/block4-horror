@@ -658,6 +658,8 @@ const game = {
   hasStarted: false,
   ridingElevator: false,
   rideTimer: 0,
+  rideSwapped: false,
+  rideClunk: 0,
   notesRead: new Set(),
   inventory: { batteries: 0, stones: 0, notes: [] },
   transitionTimer: 0,
@@ -1098,6 +1100,11 @@ function openElevatorImmediate() {
   if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(col);
   if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(col);
   if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(col);
+  if (level.exitTarget) {
+    level.exitTarget.open = true;
+    level.exitTarget.openProgress = 1;
+    level.exitTarget.mesh.position.y = level.exitTarget.baseY + 2.55;
+  }
   level.elevatorTarget.open = true;
   level.elevatorTarget.openProgress = 1;
   if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = true;
@@ -1654,6 +1661,9 @@ function getInteractLabel(item) {
       if (!level.panelTarget || level.panelTarget.installed < 3) return 'Нет питания';
       return item.open ? 'Войдите в лифт' : 'Вызвать лифт';
     }
+    return item.open ? 'Выход на 2 этаж' : 'Лифт закрыт';
+  }
+  if (item.type === 'exit_airlock') {
     const turned = level.valves.filter((v) => v.turned).length;
     if (turned < 2) return `Шлюз под давлением (${turned}/2)`;
     return 'Выйти наружу';
@@ -1728,9 +1738,9 @@ function performInteract() {
         if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(0x9ca8ad);
         if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(0x9ca8ad);
         if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(0x9ca8ad);
-        level.elevatorTarget.open = true;
+        if (level.exitTarget) level.exitTarget.open = true;
         setTimeout(() => audio.playElevatorOpen(), 450);
-        entity.hearNoise(level.elevatorTarget.hitPos, 4.0);
+        entity.hearNoise(level.exitTarget ? level.exitTarget.hitPos : level.elevatorTarget.hitPos, 4.0);
       }
       saveGame('autosave', true);
     }
@@ -1774,16 +1784,20 @@ function performInteract() {
     if (game.stage === 1 && level.elevatorTarget.open && !game.ridingElevator) {
       game.ridingElevator = true;
       game.rideTimer = 0;
-      game.spawnGrace = 4.0;
+      game.rideSwapped = false;
+      game.rideClunk = 0;
+      game.spawnGrace = 8.0;
       level.elevatorTarget.open = false;
       if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = false;
       audio.playFlashlightClick(true);
-      audio.playElevatorOpen();
+      audio.playElevatorRide();
     }
-  } else if (item.type === 'elevator') {
+  } else if (item.type === 'exit_airlock') {
     if (game.stage === 2 && item.open) {
       endGame('win');
     }
+  } else if (item.type === 'elevator') {
+    // На 2-м этаже лифт уже открыт при прибытии
   }
 }
 
@@ -2703,12 +2717,59 @@ function animate(now) {
         level.elevatorTarget.leafR.position.z = level.elevatorTarget.baseZR + ease * level.elevatorTarget.slideDist;
       }
     }
+    if (level.exitTarget && level.exitTarget.open && level.exitTarget.openProgress < 1) {
+      level.exitTarget.openProgress = Math.min(1, level.exitTarget.openProgress + dt * 0.48);
+      level.exitTarget.mesh.position.y = level.exitTarget.baseY + level.exitTarget.openProgress * 2.55;
+    }
     if (game.ridingElevator) {
       game.rideTimer += dt;
-      if (game.rideTimer >= 1.35) {
+      game.rideClunk += dt;
+      // Живая вибрация подъёма кабины: стартовый толчок, гул рельсов и лёгкое мигание плафона
+      if (game.rideTimer > 0.75 && game.rideTimer < 4.55) {
+        const vib = Math.sin(time * 28.0) * 0.008 + Math.sin(time * 43.0) * 0.005;
+        game.stompShake = Math.max(game.stompShake, 0.12 + Math.abs(vib) * 8.0);
+        if (level.elevatorTarget.cabGlow) {
+          level.elevatorTarget.cabGlow.intensity = 1.6 + Math.sin(time * 19.0) * 0.25;
+        }
+        if (game.rideClunk >= 1.15) {
+          game.rideClunk = 0;
+          game.stepDipVel -= 0.18;
+        }
+      }
+      // На середине подъёма за закрытыми дверями бесшовно меняем 1-й этаж на 2-й!
+      if (!game.rideSwapped && game.rideTimer >= 2.65) {
+        game.rideSwapped = true;
+        const keepX = game.pos.x;
+        const keepZ = game.pos.z;
+        const keepYaw = game.yaw;
+        const keepPitch = game.pitch;
+        const keepCrouch = game.crouching;
+        loadStage(2, true);
+        game.pos.set(keepX, keepCrouch ? 1.04 : 1.66, keepZ);
+        game.yaw = keepYaw;
+        game.targetYaw = keepYaw;
+        game.pitch = keepPitch;
+        game.targetPitch = keepPitch;
+        game.crouching = keepCrouch;
+        game.wasCrouching = keepCrouch;
+        game.eyeHeight = keepCrouch ? 1.04 : 1.66;
+        game.ridingElevator = true;
+        game.rideSwapped = true;
+        game.rideTimer = 2.65;
+        game.spawnGrace = 4.0;
+        level.elevatorTarget.open = false;
+        level.elevatorTarget.openProgress = 0;
+        if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = false;
+      }
+      // Прибытие на 2-й этаж: толчок тормоза -> двери открываются прямо в новый зал насосной!
+      if (game.rideTimer >= 4.7) {
         game.ridingElevator = false;
-        startChapterTransition(2);
-        return;
+        game.stepDipVel -= 0.34;
+        game.stompShake = Math.max(game.stompShake, 0.48);
+        level.elevatorTarget.open = true;
+        if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = true;
+        audio.playElevatorOpen();
+        saveGame('autosave', true);
       }
     }
     if (level.valves) {

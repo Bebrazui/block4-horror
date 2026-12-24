@@ -1890,6 +1890,109 @@ function _createHazardDoorMaterial() {
   });
 }
 
+// Рифлёный стальной лист пола кабины лифта (чечевичное рифление)
+export function createDiamondPlateMaterial() {
+  return cached('diamondPlate', () => {
+    const size = 256;
+    const fbm = makeNoise2D(64, 7741);
+    const albedo = document.createElement('canvas');
+    const bump = document.createElement('canvas');
+    const rough = document.createElement('canvas');
+    albedo.width = bump.width = rough.width = size;
+    albedo.height = bump.height = rough.height = size;
+    const actx = albedo.getContext('2d');
+    const bctx = bump.getContext('2d');
+    const rctx = rough.getContext('2d');
+    actx.fillStyle = '#2d302f';
+    actx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#606060';
+    bctx.fillRect(0, 0, size, size);
+    rctx.fillStyle = '#a8a8a8';
+    rctx.fillRect(0, 0, size, size);
+    const step = 32;
+    for (let gy = 0; gy < size; gy += step) {
+      for (let gx = 0; gx < size; gx += step) {
+        const horiz = ((gx / step) + (gy / step)) % 2 === 0;
+        const cx = gx + step * 0.5;
+        const cy = gy + step * 0.5;
+        const n = fbm(gx / size, gy / size, 3, 4);
+        const shade = Math.round(52 + n * 28);
+        actx.save();
+        actx.translate(cx, cy);
+        if (!horiz) actx.rotate(Math.PI * 0.5);
+        actx.fillStyle = `rgb(${shade + 6}, ${shade + 7}, ${shade + 5})`;
+        actx.beginPath();
+        actx.ellipse(0, 0, 10, 3.2, 0, 0, Math.PI * 2);
+        actx.fill();
+        actx.restore();
+        bctx.save();
+        bctx.translate(cx, cy);
+        if (!horiz) bctx.rotate(Math.PI * 0.5);
+        bctx.fillStyle = '#dcdcdc';
+        bctx.beginPath();
+        bctx.ellipse(0, 0, 10, 3.2, 0, 0, Math.PI * 2);
+        bctx.fill();
+        bctx.restore();
+        rctx.save();
+        rctx.translate(cx, cy);
+        if (!horiz) rctx.rotate(Math.PI * 0.5);
+        rctx.fillStyle = '#5c5c5c';
+        rctx.beginPath();
+        rctx.ellipse(0, 0, 10, 3.2, 0, 0, Math.PI * 2);
+        rctx.fill();
+        rctx.restore();
+      }
+    }
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(albedo, true, 1, 1),
+      bumpMap: configureTexture(bump, false, 1, 1),
+      bumpScale: 0.025,
+      roughnessMap: configureTexture(rough, false, 1, 1),
+      roughness: 0.72,
+      metalness: 0.72,
+      envMapIntensity: 0.25,
+    });
+  });
+}
+
+// Аварийная связь внутри кабины лифта
+export function createEmergencyPhoneMaterial() {
+  return cached('emergencyPhone', () => {
+    const w = 128;
+    const h = 192;
+    const rand = mulberry32(6521);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#332422';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#181110';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = 'rgba(206, 188, 168, 0.78)';
+    ctx.font = 'bold 13px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('АВАР. СВЯЗЬ', w * 0.5, 32);
+    // Прорези динамика
+    ctx.fillStyle = '#140f0f';
+    for (let y = 52; y < 108; y += 10) {
+      ctx.fillRect(28, y, w - 56, 4);
+    }
+    // Решётка микрофона снизу
+    for (let y = 134; y < 164; y += 8) {
+      ctx.fillRect(36, y, w - 72, 3);
+    }
+    drawStains(ctx, w, h, rand, 10, 18, 14, 14, 0.34, 1.4);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      roughness: 0.74,
+      metalness: 0.42,
+      envMapIntensity: 0.16,
+    });
+  });
+}
+
 // Внутренний пульт управления внутри кабины лифта (кнопка 2 этажа, 1, СТОП)
 export function createCabinPanelMaterial() {
   return cached('cabinPanel', () => {
