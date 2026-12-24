@@ -62,10 +62,14 @@ const menuTitle = document.getElementById('menu-title');
 const menuSubtitle = document.getElementById('menu-subtitle');
 const menuMain = document.getElementById('menu-main');
 const panelControls = document.getElementById('panel-controls');
+const panelSaves = document.getElementById('panel-saves');
+const savesList = document.getElementById('saves-list');
 const panelSettings = document.getElementById('panel-settings');
 
 const btnStart = document.getElementById('btn-start');
 const btnStartText = document.getElementById('btn-start-text');
+const btnSaves = document.getElementById('btn-saves');
+const btnSavesBack = document.getElementById('btn-saves-back');
 const btnControls = document.getElementById('btn-controls');
 const btnControlsBack = document.getElementById('btn-controls-back');
 const btnSettings = document.getElementById('btn-settings');
@@ -280,14 +284,14 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 // Холодная дымка вместо чистого чёрного (#030303 схлопывался в сплошную черноту на OLED)
-scene.background = new THREE.Color(0x0c0e0e);
-scene.fog = new THREE.FogExp2(0x0c0e0e, 0.105);
+scene.background = new THREE.Color(0x181c1d);
+scene.fog = new THREE.FogExp2(0x181c1d, 0.088);
 
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 45);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const hemiLight = new THREE.HemisphereLight(0x3b4043, 0x1d1f1e, 0.36);
+const hemiLight = new THREE.HemisphereLight(0x444a4e, 0x222524, 0.42);
 scene.add(hemiLight);
 
 const flashlightTarget = new THREE.Object3D();
@@ -644,13 +648,13 @@ function loadStage(stage, keepElapsed = false) {
   level = buildLevel(scene, stage);
 
   if (stage === 2) {
-    scene.background.setHex(0x0a0e12);
-    scene.fog.color.setHex(0x0a0e12);
-    scene.fog.density = 0.112;
+    scene.background.setHex(0x141b22);
+    scene.fog.color.setHex(0x141b22);
+    scene.fog.density = 0.094;
   } else {
-    scene.background.setHex(0x0c0e0e);
-    scene.fog.color.setHex(0x0c0e0e);
-    scene.fog.density = 0.105;
+    scene.background.setHex(0x181c1d);
+    scene.fog.color.setHex(0x181c1d);
+    scene.fog.density = 0.088;
   }
 
   game.pos.set(level.spawnPlayer.x, 1.66, level.spawnPlayer.z);
@@ -834,8 +838,278 @@ function requestLock() {
 
 function showMenuSubPanel(which) {
   menuMain.classList.toggle('hidden', which !== 'main');
+  panelSaves.classList.toggle('hidden', which !== 'saves');
   panelControls.classList.toggle('hidden', which !== 'controls');
   panelSettings.classList.toggle('hidden', which !== 'settings');
+}
+
+// Автосохранение и 3 ручных слота в localStorage
+const SAVE_KEY = 'block4_saves_v1';
+const SAVE_SLOTS = [
+  { id: 'autosave', title: 'Автосохранение', auto: true },
+  { id: 'manual_1', title: 'Слот 1', auto: false },
+  { id: 'manual_2', title: 'Слот 2', auto: false },
+  { id: 'manual_3', title: 'Слот 3', auto: false },
+];
+let autoSaveTimer = 0;
+
+function readSaves() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSaves(obj) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(obj));
+  } catch {}
+}
+
+function formatSaveTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function buildSaveSnapshot() {
+  const collectedIds = [];
+  for (const item of level.interactables) {
+    if (!item.collected) continue;
+    const key = item.id || item.noteId;
+    if (key) collectedIds.push(key);
+  }
+  const turnedValves = level.valves ? level.valves.filter((v) => v.turned).map((v) => v.id) : [];
+  const panelInstalled = level.panelTarget ? level.panelTarget.installed : 0;
+  const summary = game.stage === 1
+    ? `Секция II · предохранителей: ${panelInstalled}/3`
+    : `Верхний шлюз · вентилей: ${turnedValves.length}/2`;
+  return {
+    stage: game.stage,
+    player: {
+      x: game.pos.x,
+      z: game.pos.z,
+      yaw: game.yaw,
+      pitch: game.pitch,
+      crouching: game.crouching,
+    },
+    entity: {
+      x: entity.pos.x,
+      z: entity.pos.z,
+      mode: entity.mode,
+    },
+    elapsed: game.elapsed,
+    battery: game.battery,
+    flashlightOn: game.flashlightOn,
+    fusesCarried: game.fusesCarried,
+    fusesInstalled: game.fusesInstalled,
+    notesRead: Array.from(game.notesRead),
+    inventory: {
+      batteries: game.inventory.batteries,
+      stones: game.inventory.stones,
+      notes: game.inventory.notes.slice(),
+    },
+    collectedIds,
+    turnedValves,
+    panelInstalled,
+    savedAt: Date.now(),
+    summary,
+  };
+}
+
+function saveGame(slotId, silent = false) {
+  if (!level || !entity) return false;
+  const saves = readSaves();
+  saves[slotId] = buildSaveSnapshot();
+  writeSaves(saves);
+  if (!silent) renderSavesPanel();
+  return true;
+}
+
+function deleteSave(slotId) {
+  const saves = readSaves();
+  delete saves[slotId];
+  writeSaves(saves);
+  renderSavesPanel();
+}
+
+function openElevatorImmediate() {
+  level.elevIndicatorMat.color.setHex(game.stage === 1 ? 0x6f8a68 : 0x8e989c);
+  const col = game.stage === 1 ? 0x6f8a68 : 0x9ca8ad;
+  level.elevatorLamp.baseColor.setHex(col);
+  level.elevatorLamp.light.color.setHex(col);
+  if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(col);
+  if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(col);
+  if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(col);
+  level.elevatorTarget.open = true;
+  level.elevatorTarget.openProgress = 1;
+  level.elevatorTarget.mesh.position.y = level.elevatorTarget.baseY + 2.55;
+}
+
+function loadSave(slotId) {
+  const saves = readSaves();
+  const save = saves[slotId];
+  if (!save || (save.stage !== 1 && save.stage !== 2) || !save.player) return;
+
+  audio.init();
+  audio.resume();
+
+  fadeTransition(() => {
+    noteOverlay.classList.add('hidden');
+    invOverlay.classList.add('hidden');
+    chapterCard.classList.add('hidden');
+    endScreen.classList.add('hidden');
+    game.scareTimer = 0;
+    game.transitionTimer = 0;
+    game.endType = null;
+
+    loadStage(save.stage, true);
+    game.hasStarted = true;
+    game.elapsed = typeof save.elapsed === 'number' ? save.elapsed : 0;
+    game.battery = typeof save.battery === 'number' ? Math.max(0, Math.min(1, save.battery)) : 1.0;
+    game.flashlightOn = Boolean(save.flashlightOn);
+    game.fusesCarried = typeof save.fusesCarried === 'number' ? save.fusesCarried : 0;
+    game.fusesInstalled = typeof save.fusesInstalled === 'number' ? save.fusesInstalled : 0;
+    game.notesRead = new Set(Array.isArray(save.notesRead) ? save.notesRead : []);
+    game.inventory.batteries = save.inventory && typeof save.inventory.batteries === 'number' ? save.inventory.batteries : 0;
+    game.inventory.stones = save.inventory && typeof save.inventory.stones === 'number' ? save.inventory.stones : 0;
+    game.inventory.notes = save.inventory && Array.isArray(save.inventory.notes) ? save.inventory.notes.slice() : [];
+
+    const crouch = Boolean(save.player.crouching);
+    const eyeH = crouch ? 1.04 : 1.66;
+    game.crouching = crouch;
+    game.wasCrouching = crouch;
+    game.eyeHeight = eyeH;
+    game.pos.set(save.player.x, eyeH, save.player.z);
+    game.yaw = typeof save.player.yaw === 'number' ? save.player.yaw : level.spawnPlayer.yaw;
+    game.targetYaw = game.yaw;
+    game.pitch = typeof save.player.pitch === 'number' ? Math.max(-1.42, Math.min(1.42, save.player.pitch)) : 0;
+    game.targetPitch = game.pitch;
+
+    const collectedSet = new Set(Array.isArray(save.collectedIds) ? save.collectedIds : []);
+    for (const item of level.interactables) {
+      const key = item.id || item.noteId;
+      if (!key || !collectedSet.has(key)) continue;
+      item.collected = true;
+      if (item.group) item.group.visible = false;
+      if (item.halo) item.halo.visible = false;
+    }
+
+    if (save.stage === 1 && level.panelTarget && save.panelInstalled > 0) {
+      const n = Math.min(3, save.panelInstalled);
+      level.panelTarget.installed = n;
+      game.fusesInstalled = n;
+      for (let i = 0; i < n; i++) {
+        level.panelTarget.slotMeshes[i].emissive.setHex(0x6f8a68);
+        level.panelTarget.slotMeshes[i].emissiveIntensity = 1.25;
+      }
+      if (n >= 3) {
+        level.panelTarget.panelLight.color.setHex(0x6f8a68);
+        openElevatorImmediate();
+      }
+    }
+
+    if (save.stage === 2 && Array.isArray(save.turnedValves)) {
+      const vSet = new Set(save.turnedValves);
+      let turnedCount = 0;
+      for (const v of level.valves) {
+        if (!vSet.has(v.id)) continue;
+        v.turned = true;
+        v.turnProgress = 1;
+        v.wheel.rotation.z = Math.PI * 2.5;
+        v.valveRed.color.setHex(0x52684b);
+        v.valveRed.emissive.setHex(0x21301d);
+        v.light.color.setHex(0x6f8a68);
+        turnedCount++;
+      }
+      if (turnedCount >= 2) openElevatorImmediate();
+    }
+
+    if (save.entity && typeof save.entity.x === 'number' && typeof save.entity.z === 'number') {
+      entity.reset({ x: save.entity.x, z: save.entity.z });
+      entity.mode = save.entity.mode === 'chase' || save.entity.mode === 'investigate' ? save.entity.mode : 'patrol';
+    }
+
+    game.spawnGrace = 2.0;
+    game.threatCharge = 0;
+    autoSaveTimer = 0;
+    audio.registerFlickerLamps(level.lamps);
+    audio.setPaused(false);
+    updateHUD(true);
+
+    game.phase = 'playing';
+    window.__block4Playing = true;
+    lastTime = performance.now();
+    menuScreen.classList.add('hidden');
+    hud.classList.remove('hidden');
+    btnStartText.textContent = 'Продолжить';
+    btnRestart.classList.remove('hidden');
+    showMenuSubPanel('main');
+    requestLock();
+  }, 220, 300);
+}
+
+function renderSavesPanel() {
+  if (!savesList) return;
+  savesList.innerHTML = '';
+  const saves = readSaves();
+  const canSaveHere = game.phase === 'paused' && game.hasStarted;
+
+  for (const slot of SAVE_SLOTS) {
+    const data = saves[slot.id];
+    const row = document.createElement('div');
+    row.className = 'save-row';
+
+    const head = document.createElement('div');
+    head.className = 'save-head';
+    const name = document.createElement('div');
+    name.className = 'inv-row-name';
+    name.textContent = slot.title;
+    const time = document.createElement('div');
+    time.className = 'inv-row-sub';
+    time.textContent = data ? formatSaveTime(data.savedAt) : 'Пусто';
+    head.appendChild(name);
+    head.appendChild(time);
+    row.appendChild(head);
+
+    if (data && data.summary) {
+      const sub = document.createElement('div');
+      sub.className = 'inv-row-sub';
+      sub.textContent = data.summary;
+      row.appendChild(sub);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'save-actions';
+    if (canSaveHere && !slot.auto) {
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'inv-action';
+      saveBtn.textContent = 'Сохранить';
+      saveBtn.addEventListener('click', () => saveGame(slot.id, false));
+      actions.appendChild(saveBtn);
+    }
+    if (data) {
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'inv-action';
+      loadBtn.textContent = 'Загрузить';
+      loadBtn.addEventListener('click', () => loadSave(slot.id));
+      actions.appendChild(loadBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'inv-action';
+      delBtn.textContent = 'Удалить';
+      delBtn.addEventListener('click', () => deleteSave(slot.id));
+      actions.appendChild(delBtn);
+    }
+    if (actions.children.length > 0) row.appendChild(actions);
+    savesList.appendChild(row);
+  }
 }
 
 function applyGamma(val) {
@@ -1172,6 +1446,7 @@ function performInteract() {
       game.inventory.notes.push(item.noteId);
     }
     openNote(item.noteId);
+    saveGame('autosave', true);
     return;
   }
 
@@ -1193,6 +1468,7 @@ function performInteract() {
     audio.playPickup('fuse');
     entity.hearNoise(game.pos, 0.65);
     updateHUD();
+    saveGame('autosave', true);
   } else if (item.type === 'battery') {
     item.collected = true;
     item.group.visible = false;
@@ -1222,6 +1498,7 @@ function performInteract() {
         setTimeout(() => audio.playElevatorOpen(), 450);
         entity.hearNoise(level.elevatorTarget.hitPos, 4.0);
       }
+      saveGame('autosave', true);
     }
   } else if (item.type === 'panel') {
     if (item.installed < 3 && game.fusesCarried > 0) {
@@ -1252,6 +1529,7 @@ function performInteract() {
         setTimeout(() => audio.playElevatorOpen(), countToInsert * 190 + 120);
         entity.hearNoise(level.elevatorTarget.hitPos, 4.0);
       }
+      saveGame('autosave', true);
     }
   } else if (item.type === 'elevator') {
     if (game.stage === 1 && level.panelTarget && level.panelTarget.installed >= 3 && item.open) {
@@ -1266,6 +1544,11 @@ function performInteract() {
 btnStart.addEventListener('click', startGame);
 btnNoteClose.addEventListener('click', closeNote);
 btnInvClose.addEventListener('click', closeInventory);
+btnSaves.addEventListener('click', () => {
+  renderSavesPanel();
+  showMenuSubPanel('saves');
+});
+btnSavesBack.addEventListener('click', () => showMenuSubPanel('main'));
 btnControls.addEventListener('click', () => showMenuSubPanel('controls'));
 btnControlsBack.addEventListener('click', () => showMenuSubPanel('main'));
 btnSettings.addEventListener('click', () => showMenuSubPanel('settings'));
@@ -1795,6 +2078,8 @@ function animate(now) {
     game.transitionTimer += dt;
     if (game.transitionTimer >= 3.4) {
       loadStage(game.nextStage, true);
+      saveGame('autosave', true);
+      autoSaveTimer = 0;
       chapterCard.classList.add('hidden');
       game.phase = 'playing';
       hud.classList.remove('hidden');
@@ -1886,6 +2171,11 @@ function animate(now) {
 
   if (game.phase === 'playing') {
     game.elapsed += dt;
+    autoSaveTimer += dt;
+    if (autoSaveTimer >= 25) {
+      autoSaveTimer = 0;
+      saveGame('autosave', true);
+    }
 
     // Плавный бархатный обзор мышью
     const lookAlpha = 1 - Math.exp(-19 * dt);

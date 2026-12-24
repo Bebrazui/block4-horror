@@ -213,7 +213,15 @@
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M7 5l12 7-12 7V5Z" />
             </svg>
-            <span id="btn-start-text">Начать</span>
+            <span id="btn-start-text">Новая игра</span>
+          </button>
+
+          <button id="btn-saves" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M5 4h11l3 3v13H5V4Z" />
+              <path d="M8 4v5h7V4M8 20v-6h8v6" />
+            </svg>
+            <span>Сохранения</span>
           </button>
 
           <button id="btn-controls" class="btn" type="button">
@@ -269,6 +277,18 @@
             Найдите 3 предохранителя, вставьте их в щиток у лифта и выйдите на поверхность. Бег и свет выдают ваше положение.
           </div>
           <button id="btn-controls-back" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            <span>Назад</span>
+          </button>
+        </section>
+
+        <!-- Панель автосохранения и ручных слотов -->
+        <section id="panel-saves" class="sub-panel hidden">
+          <div class="sub-panel-title">Сохранения</div>
+          <div id="saves-list" class="inv-list"></div>
+          <button id="btn-saves-back" class="btn" type="button">
             <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M15 5l-7 7 7 7" />
             </svg>
