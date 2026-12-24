@@ -496,6 +496,47 @@ body {
   border-radius: 1px;
 }
 
+.setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.seg-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.seg-btn {
+  padding: 7px 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.seg-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.seg-btn.active {
+  border-color: var(--accent-amber);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.sub-panel {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
 .setting-check {
   display: flex;
   align-items: center;

@@ -298,6 +298,41 @@
             <input id="opt-volume" class="range" type="range" min="0" max="1" step="0.05" value="0.85" />
           </label>
 
+          <div class="setting-group">
+            <span class="setting-label">Качество графики</span>
+            <div class="seg-row" id="opt-gfx-preset">
+              <button class="seg-btn" type="button" data-preset="low">Низкое</button>
+              <button class="seg-btn" type="button" data-preset="medium">Среднее</button>
+              <button class="seg-btn" type="button" data-preset="high">Высокое</button>
+            </div>
+          </div>
+
+          <label class="setting-row">
+            <span class="setting-label">Разрешение рендера</span>
+            <span id="val-res-scale" class="setting-value">100%</span>
+            <input id="opt-res-scale" class="range" type="range" min="0.6" max="1.4" step="0.05" value="1.0" />
+          </label>
+
+          <label class="setting-check">
+            <input id="opt-shadows" type="checkbox" />
+            <span>Тени фонаря</span>
+          </label>
+
+          <label class="setting-check">
+            <input id="opt-dust" type="checkbox" checked />
+            <span>Пыль в воздухе</span>
+          </label>
+
+          <label class="setting-check" id="row-opt-bloom">
+            <input id="opt-bloom" type="checkbox" />
+            <span>Ореол света</span>
+          </label>
+
+          <label class="setting-check">
+            <input id="opt-fps60" type="checkbox" />
+            <span>Лимит 60 кадров</span>
+          </label>
+
           <label class="setting-check">
             <input id="opt-invert-y" type="checkbox" />
             <span>Инверсия обзора по вертикали</span>

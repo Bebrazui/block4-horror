@@ -79,6 +79,15 @@ const valGamma = document.getElementById('val-gamma');
 const optVolume = document.getElementById('opt-volume');
 const valVolume = document.getElementById('val-volume');
 const optInvertY = document.getElementById('opt-invert-y');
+const optGfxPreset = document.getElementById('opt-gfx-preset');
+const presetBtns = optGfxPreset ? Array.from(optGfxPreset.querySelectorAll('.seg-btn')) : [];
+const optResScale = document.getElementById('opt-res-scale');
+const valResScale = document.getElementById('val-res-scale');
+const optShadows = document.getElementById('opt-shadows');
+const optDust = document.getElementById('opt-dust');
+const optBloom = document.getElementById('opt-bloom');
+const rowOptBloom = document.getElementById('row-opt-bloom');
+const optFps60 = document.getElementById('opt-fps60');
 
 const fadeCurtain = document.getElementById('fade-curtain');
 const calibScreen = document.getElementById('calibration-screen');
@@ -169,6 +178,18 @@ const settings = {
   invertY: false,
   gamma: 1.0,
   calibrated: false,
+  gfxPreset: isTouch ? 'medium' : 'high',
+  resScale: 1.0,
+  shadows: !isTouch,
+  dust: true,
+  bloom: !isTouch,
+  fps60: isTouch,
+};
+
+const GFX_PRESETS = {
+  low: (touch) => ({ resScale: 0.75, shadows: false, dust: false, bloom: false, fps60: true }),
+  medium: (touch) => ({ resScale: 1.0, shadows: !touch, dust: true, bloom: !touch, fps60: touch }),
+  high: (touch) => ({ resScale: touch ? 1.2 : 1.05, shadows: true, dust: true, bloom: !touch, fps60: false }),
 };
 
 try {
@@ -179,6 +200,12 @@ try {
     if (typeof saved.invertY === 'boolean') settings.invertY = saved.invertY;
     if (typeof saved.gamma === 'number') settings.gamma = Math.max(0.65, Math.min(1.65, saved.gamma));
     if (typeof saved.calibrated === 'boolean') settings.calibrated = saved.calibrated;
+    if (typeof saved.gfxPreset === 'string' && GFX_PRESETS[saved.gfxPreset]) settings.gfxPreset = saved.gfxPreset;
+    if (typeof saved.resScale === 'number') settings.resScale = Math.max(0.6, Math.min(1.4, saved.resScale));
+    if (typeof saved.shadows === 'boolean') settings.shadows = saved.shadows;
+    if (typeof saved.dust === 'boolean') settings.dust = saved.dust;
+    if (typeof saved.bloom === 'boolean') settings.bloom = saved.bloom;
+    if (typeof saved.fps60 === 'boolean') settings.fps60 = saved.fps60;
   }
 } catch {}
 
@@ -215,6 +242,13 @@ function syncSettingsUI() {
   optVolume.value = String(settings.volume);
   valVolume.textContent = `${Math.round(settings.volume * 100)}%`;
   optInvertY.checked = settings.invertY;
+  if (optResScale) { optResScale.value = String(settings.resScale); valResScale.textContent = `${Math.round(settings.resScale * 100)}%`; }
+  if (optShadows) optShadows.checked = settings.shadows;
+  if (optDust) optDust.checked = settings.dust;
+  if (optBloom) optBloom.checked = settings.bloom;
+  if (rowOptBloom) rowOptBloom.classList.toggle('hidden', isTouch);
+  if (optFps60) optFps60.checked = settings.fps60;
+  presetBtns.forEach((b) => b.classList.toggle('active', b.dataset.preset === settings.gfxPreset));
   updateCalibBoxes();
 }
 syncSettingsUI();
@@ -226,9 +260,9 @@ function saveSettings() {
 }
 
 // Инициализация Three.js
-// На мобилке: до 1.35x pixelRatio + нативный аппаратный MSAA без EffectComposer + пул 3 PointLight + 60 FPS лимит
-// На ПК: до 1.25x pixelRatio + half-res Bloom + FXAA (бережно к кулерам)
-const getRenderPixelRatio = () => Math.min(window.devicePixelRatio || 1, isTouch ? 1.35 : 1.25);
+// На мобилке: до 1.35x * resScale + нативный аппаратный MSAA без EffectComposer + пул 3 PointLight
+// На ПК: до 1.25x * resScale + half-res Bloom + FXAA
+const getRenderPixelRatio = () => Math.max(0.5, Math.min(2.0, Math.min(window.devicePixelRatio || 1, isTouch ? 1.35 : 1.25) * settings.resScale));
 const useNativeMobileAA = isTouch;
 
 const renderer = new THREE.WebGLRenderer({
@@ -238,7 +272,7 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setPixelRatio(getRenderPixelRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = !useNativeMobileAA;
+renderer.shadowMap.enabled = settings.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.90 * settings.gamma;
@@ -260,8 +294,9 @@ const flashlightTarget = new THREE.Object3D();
 scene.add(flashlightTarget);
 
 const flashlight = new THREE.SpotLight(0xd9d3c4, 11.5, 22, 0.64, 0.8, 1.58);
-flashlight.castShadow = !useNativeMobileAA;
-flashlight.shadow.mapSize.set(useNativeMobileAA ? 512 : 1024, useNativeMobileAA ? 512 : 1024);
+flashlight.castShadow = settings.shadows;
+const initShadowSz = settings.gfxPreset === 'high' && !isTouch ? 1024 : 512;
+flashlight.shadow.mapSize.set(initShadowSz, initShadowSz);
 flashlight.shadow.camera.near = 0.15;
 flashlight.shadow.camera.far = 18;
 flashlight.shadow.bias = -0.0004;
@@ -290,6 +325,7 @@ if (!useNativeMobileAA) {
     0.28,
     0.95
   );
+  bloomPass.enabled = settings.bloom;
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   fxaaPass = new ShaderPass(FXAAShader);
@@ -313,7 +349,48 @@ const lampLightPool = [0, 1, 2].map(() => {
   scene.add(pl);
   return pl;
 });
-const lampCandidates = [];
+// Предвыделенные слоты под кандидатов ламп — ноль GC-аллокаций каждый кадр
+const lampCandPool = Array.from({ length: 16 }, () => ({ pos: null, color: null, intensity: 0, distance: 10, dSq: 0 }));
+const lampCandActive = [];
+
+let lastAppliedShadows = settings.shadows;
+function applyGraphicsSettings() {
+  const pr = getRenderPixelRatio();
+  renderer.setPixelRatio(pr);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) {
+    composer.setPixelRatio(pr);
+    composer.setSize(window.innerWidth, window.innerHeight);
+  }
+  if (bloomPass) {
+    bloomPass.enabled = settings.bloom;
+    bloomPass.setSize(Math.max(1, Math.floor(window.innerWidth * 0.5)), Math.max(1, Math.floor(window.innerHeight * 0.5)));
+  }
+  updateFxaaRes();
+
+  const shadowSz = settings.gfxPreset === 'high' && !isTouch ? 1024 : 512;
+  if (flashlight.shadow.mapSize.x !== shadowSz) {
+    flashlight.shadow.mapSize.set(shadowSz, shadowSz);
+    if (flashlight.shadow.map) {
+      flashlight.shadow.map.dispose();
+      flashlight.shadow.map = null;
+    }
+  }
+  if (lastAppliedShadows !== settings.shadows) {
+    lastAppliedShadows = settings.shadows;
+    renderer.shadowMap.enabled = settings.shadows;
+    flashlight.castShadow = settings.shadows;
+    scene.traverse((obj) => {
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => { m.needsUpdate = true; });
+        else obj.material.needsUpdate = true;
+      }
+    });
+  }
+  if (dust && dust.points) {
+    dust.points.visible = settings.dust;
+  }
+}
 
 // Отложенные ссылки (заполняются поэтапно в bootstrap() за экраном загрузки)
 let appReady = false;
@@ -1065,6 +1142,62 @@ optInvertY.addEventListener('change', () => {
   saveSettings();
 });
 
+presetBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const p = btn.dataset.preset;
+    if (!GFX_PRESETS[p]) return;
+    settings.gfxPreset = p;
+    Object.assign(settings, GFX_PRESETS[p](isTouch));
+    syncSettingsUI();
+    applyGraphicsSettings();
+    saveSettings();
+  });
+});
+
+if (optResScale) {
+  optResScale.addEventListener('input', () => {
+    settings.resScale = parseFloat(optResScale.value);
+    settings.gfxPreset = 'custom';
+    valResScale.textContent = `${Math.round(settings.resScale * 100)}%`;
+    presetBtns.forEach((b) => b.classList.remove('active'));
+    applyGraphicsSettings();
+    saveSettings();
+  });
+}
+if (optShadows) {
+  optShadows.addEventListener('change', () => {
+    settings.shadows = optShadows.checked;
+    settings.gfxPreset = 'custom';
+    presetBtns.forEach((b) => b.classList.remove('active'));
+    applyGraphicsSettings();
+    saveSettings();
+  });
+}
+if (optDust) {
+  optDust.addEventListener('change', () => {
+    settings.dust = optDust.checked;
+    settings.gfxPreset = 'custom';
+    presetBtns.forEach((b) => b.classList.remove('active'));
+    applyGraphicsSettings();
+    saveSettings();
+  });
+}
+if (optBloom) {
+  optBloom.addEventListener('change', () => {
+    settings.bloom = optBloom.checked;
+    settings.gfxPreset = 'custom';
+    presetBtns.forEach((b) => b.classList.remove('active'));
+    applyGraphicsSettings();
+    saveSettings();
+  });
+}
+if (optFps60) {
+  optFps60.addEventListener('change', () => {
+    settings.fps60 = optFps60.checked;
+    saveSettings();
+  });
+}
+
 document.addEventListener('pointerlockchange', () => {
   if (isTouch) return;
   const locked = document.pointerLockElement === canvas;
@@ -1331,35 +1464,42 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
     if (lamp.coneMat) lamp.coneMat.opacity = on ? 0.09 * f : 0.0;
   }
 
-  // Назначаем 3 ближайшие активные лампы/щиток/вентиль в фиксированный пул lampLightPool (ноль перекомпиляции!)
-  lampCandidates.length = 0;
+  // Назначаем 3 ближайшие активные лампы/щиток/вентиль в фиксированный пул без аллокаций
+  let candCount = 0;
+  lampCandActive.length = 0;
   const cx = camera.position.x;
   const cz = camera.position.z;
+  const pushCand = (pos, color, intensity, distance) => {
+    if (candCount >= lampCandPool.length) return;
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const slot = lampCandPool[candCount++];
+    slot.pos = pos;
+    slot.color = color;
+    slot.intensity = intensity;
+    slot.distance = distance;
+    slot.dSq = dx * dx + dz * dz;
+    lampCandActive.push(slot);
+  };
   for (let i = 0; i < level.lamps.length; i++) {
     const l = level.lamps[i];
     if (l.light.intensity <= 0.03) continue;
-    const dx = l.pos.x - cx;
-    const dz = l.pos.z - cz;
-    lampCandidates.push({ pos: l.pos, color: l.light.color, intensity: l.light.intensity, distance: l.light.distance, dSq: dx * dx + dz * dz });
+    pushCand(l.pos, l.light.color, l.light.intensity, l.light.distance);
   }
   if (!forceBlackout && level.panelTarget && level.panelTarget.panelLight) {
     const pl = level.panelTarget.panelLight;
-    const dx = pl.pos.x - cx;
-    const dz = pl.pos.z - cz;
-    lampCandidates.push({ pos: pl.pos, color: pl.color, intensity: pl.intensity, distance: pl.distance, dSq: dx * dx + dz * dz });
+    pushCand(pl.pos, pl.color, pl.intensity, pl.distance);
   }
   if (!forceBlackout && level.valves) {
     for (let i = 0; i < level.valves.length; i++) {
       const vl = level.valves[i].light;
-      const dx = vl.pos.x - cx;
-      const dz = vl.pos.z - cz;
-      lampCandidates.push({ pos: vl.pos, color: vl.color, intensity: vl.intensity, distance: vl.distance, dSq: dx * dx + dz * dz });
+      pushCand(vl.pos, vl.color, vl.intensity, vl.distance);
     }
   }
-  lampCandidates.sort((a, b) => a.dSq - b.dSq);
+  lampCandActive.sort((a, b) => a.dSq - b.dSq);
   for (let i = 0; i < lampLightPool.length; i++) {
     const pl = lampLightPool[i];
-    const c = lampCandidates[i];
+    const c = lampCandActive[i];
     if (c && c.dSq < 256) {
       const dist = Math.sqrt(c.dSq);
       const fade = dist > 11 ? Math.max(0, 1 - (dist - 11) / 5) : 1;
@@ -1423,11 +1563,10 @@ function updateFlashlight(dt, time) {
   flashlightTarget.position.copy(flashLookTmp);
 }
 
-// Главный цикл (на мобилке лимит 60 FPS — режет нагрев и расход батареи вдвое на 120 Гц экранах!)
 function animate(now) {
   requestAnimationFrame(animate);
   if (!appReady) return;
-  if (isTouch && now - lastTime < 15.8) return;
+  if (settings.fps60 && now - lastTime < 15.8) return;
   const dt = Math.min(0.05, (now - lastTime) * 0.001);
   lastTime = now;
   const time = now * 0.001;
@@ -1455,7 +1594,7 @@ function animate(now) {
     damageVignette.style.opacity = '0.50';
     lastVigOp = '0.50';
     updateFlashlight(dt, time);
-    dust.update(dt, time, camera, camera.position, game.flashlightOn, flashlight.intensity, flashlight.position, flashDirCur, level.lamps);
+    if (settings.dust) dust.update(dt, time, camera, camera.position, game.flashlightOn, flashlight.intensity, flashlight.position, flashDirCur, level.lamps);
     renderFrame();
     return;
   }
@@ -1759,7 +1898,7 @@ function animate(now) {
     if (isTouch) syncTouchButtons();
 
     updateFlashlight(dt, time);
-    dust.update(dt, time, camera, game.pos, game.flashlightOn, flashlight.intensity, flashlight.position, flashDirCur, level.lamps);
+    if (settings.dust) dust.update(dt, time, camera, game.pos, game.flashlightOn, flashlight.intensity, flashlight.position, flashDirCur, level.lamps);
     audio.updateListener(camera);
     const beat = audio.update(dt, {
       paused: false,
@@ -1829,6 +1968,7 @@ async function bootstrap() {
   await nextFrame();
   entity = new StalkerEntity(scene, level.spawnEntity, level.patrolTiles);
   dust = new PhysicalDust(scene, isTouch ? 90 : 220);
+  if (dust.points) dust.points.visible = settings.dust;
   physics.loadLevelPhysics(level.wallBoxes, level.physicsSpecs);
   game.pos.set(level.spawnPlayer.x, 1.66, level.spawnPlayer.z);
   game.yaw = level.spawnPlayer.yaw;
