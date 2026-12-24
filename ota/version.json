@@ -1,9 +1,9 @@
 {
-    "version":  10,
+    "version":  11,
     "files":  [
                   "assets/audioWorker-BuvdOZqo.js",
+                  "assets/index-Bfk6-uS2.js",
                   "assets/index-D4O7Snye.css",
-                  "assets/index-DCKfWgON.js",
                   "assets/physicsWorker-CNFifZCM.js",
                   "index.html"
               ]

@@ -2644,6 +2644,100 @@ export function createBrokenConcreteMaterial() {
   });
 }
 
+// Рифлёная ржавая арматура А3/А400 (диагональные рёбра, окалина, коррозия)
+export function createRebarMaterial() {
+  return cached('rebarRibbed', () => {
+    const w = 128;
+    const h = 256;
+    const fbm = makeNoise2D(64, 7309);
+    const rand = mulberry32(7309);
+    const albedo = document.createElement('canvas');
+    const norm = document.createElement('canvas');
+    const rough = document.createElement('canvas');
+    const metal = document.createElement('canvas');
+    albedo.width = norm.width = rough.width = metal.width = w;
+    albedo.height = norm.height = rough.height = metal.height = h;
+    const actx = albedo.getContext('2d');
+    const nctx = norm.getContext('2d');
+    const rctx = rough.getContext('2d');
+    const mctx = metal.getContext('2d');
+    const aImg = actx.createImageData(w, h);
+    const rImg = rctx.createImageData(w, h);
+    const mImg = mctx.createImageData(w, h);
+    const hField = new Float32Array(w * h);
+
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const n = fbm(u, v, 4, 6);
+        const pit = fbm(u + 0.41, v + 0.27, 4, 14);
+        // Две продольные ребра + серповидное диагональное рифление арматуры
+        const sideSeam = Math.exp(-Math.pow((Math.abs(u - 0.5) - 0.48) * 28, 2)) + Math.exp(-Math.pow(u * 28, 2));
+        const chev = Math.sin((v * 22 + (u < 0.5 ? u : 1 - u) * 3.4) * Math.PI * 2);
+        const rib = Math.max(0, chev) * (1 - sideSeam * 0.5);
+        const height = 0.35 + rib * 0.48 + sideSeam * 0.22 + (n - 0.5) * 0.16 - pit * 0.12;
+        hField[y * w + x] = height;
+
+        // Смесь тёмной окалины и рыже-бурой пластовой ржавчины
+        const rust = Math.max(0, Math.min(1, (n - 0.26) * 1.65 + (1 - rib) * 0.28 + (rand() - 0.5) * 0.1));
+        const baseIron = 46 + rib * 24 + sideSeam * 12;
+        const rr = baseIron * (1 - rust) + (112 + pit * 46) * rust;
+        const rg = baseIron * (1 - rust) + (56 + pit * 28) * rust;
+        const rb = baseIron * (1 - rust) + (30 + pit * 16) * rust;
+
+        const idx = (y * w + x) * 4;
+        aImg.data[idx] = Math.max(18, Math.min(175, rr));
+        aImg.data[idx + 1] = Math.max(16, Math.min(125, rg));
+        aImg.data[idx + 2] = Math.max(14, Math.min(95, rb));
+        aImg.data[idx + 3] = 255;
+
+        const rv = Math.round(145 + rust * 102 - rib * 24);
+        rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = Math.max(95, Math.min(252, rv));
+        rImg.data[idx + 3] = 255;
+
+        const mv = Math.round(195 * (1 - rust * 0.85));
+        mImg.data[idx] = mImg.data[idx + 1] = mImg.data[idx + 2] = Math.max(18, Math.min(210, mv));
+        mImg.data[idx + 3] = 255;
+      }
+    }
+    actx.putImageData(aImg, 0, 0);
+    rctx.putImageData(rImg, 0, 0);
+    mctx.putImageData(mImg, 0, 0);
+
+    const nImg = nctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const l = hField[y * w + ((x - 1 + w) % w)];
+        const r = hField[y * w + ((x + 1) % w)];
+        const u = hField[((y - 1 + h) % h) * w + x];
+        const d = hField[((y + 1) % h) * w + x];
+        const nx = (l - r) * 3.8;
+        const ny = (u - d) * 3.8;
+        const nz = 1;
+        const len = Math.hypot(nx, ny, nz);
+        const idx = (y * w + x) * 4;
+        nImg.data[idx] = Math.round((nx / len * 0.5 + 0.5) * 255);
+        nImg.data[idx + 1] = Math.round((ny / len * 0.5 + 0.5) * 255);
+        nImg.data[idx + 2] = Math.round((nz / len * 0.5 + 0.5) * 255);
+        nImg.data[idx + 3] = 255;
+      }
+    }
+    nctx.putImageData(nImg, 0, 0);
+
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(albedo, true, 1, 2),
+      normalMap: configureTexture(norm, false, 1, 2),
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: configureTexture(rough, false, 1, 2),
+      metalnessMap: configureTexture(metal, false, 1, 2),
+      roughness: 0.92,
+      metalness: 0.78,
+      envMapIntensity: 0.36,
+    });
+  });
+}
+
 // Неравномерная декаль масляного/влажного пятна для разбивки повторяющейся плитки пола
 export function createFloorGrimeTexture() {
   return cached('floorGrime', () => {

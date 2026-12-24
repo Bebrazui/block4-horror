@@ -24,6 +24,7 @@ import {
   createVentGrilleMaterial,
   createPanelFaceMaterial,
   createBrokenConcreteMaterial,
+  createRebarMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -588,10 +589,21 @@ export function buildLevel(scene, stage = 1) {
     else aoFloorMatrices.push(m);
   };
 
-  const rebarMat = createRustMetalMaterial([88, 52, 34]);
+  const rebarMat = createRebarMaterial();
   const brokenConcreteMat = createBrokenConcreteMaterial();
-  const rubbleGeo = new THREE.DodecahedronGeometry(0.052, 1);
-  const breakRebarMatrices = [];
+  // Асимметричная форма куска щебня вместо правильного многогранника
+  const rubbleGeo = new THREE.IcosahedronGeometry(0.046, 1);
+  {
+    const rp = rubbleGeo.attributes.position;
+    for (let i = 0; i < rp.count; i++) {
+      const vx = rp.getX(i);
+      const vy = rp.getY(i);
+      const vz = rp.getZ(i);
+      const k = 0.72 + 0.44 * (Math.abs(Math.sin(vx * 73.1 + vy * 41.7 + vz * 59.3) * 43758.5453) % 1);
+      rp.setXYZ(i, vx * k, vy * k * 0.78, vz * k);
+    }
+    rubbleGeo.computeVertexNormals();
+  }
   const breakRubbleMatrices = [];
   const chippedMatCache = new Map();
   const getChippedMat = (baseMat) => {
@@ -604,18 +616,49 @@ export function buildLevel(scene, stage = 1) {
   };
   const tmpEuler = new THREE.Euler();
 
-  // Строим реальный выщербленный угол прямо в геометрии блока стены (без накладных «камней» снаружи)
+  // Плавный 3D value-noise для органичных неповторяющихся сколов бетона
+  const hash3 = (ix, iy, iz, seed) => {
+    const v = Math.sin(ix * 127.1 + iy * 311.7 + iz * 74.7 + seed * 19.19) * 43758.5453123;
+    return v - Math.floor(v);
+  };
+  const noise3 = (x, y, z, seed) => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fy = y - iy;
+    const fz = z - iz;
+    const u = fx * fx * (3 - 2 * fx);
+    const v = fy * fy * (3 - 2 * fy);
+    const w = fz * fz * (3 - 2 * fz);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    return lerp(
+      lerp(lerp(hash3(ix, iy, iz, seed), hash3(ix + 1, iy, iz, seed), u), lerp(hash3(ix, iy + 1, iz, seed), hash3(ix + 1, iy + 1, iz, seed), u), v),
+      lerp(lerp(hash3(ix, iy, iz + 1, seed), hash3(ix + 1, iy, iz + 1, seed), u), lerp(hash3(ix, iy + 1, iz + 1, seed), hash3(ix + 1, iy + 1, iz + 1, seed), u), v),
+      w
+    );
+  };
+  const fbm3 = (x, y, z, seed) =>
+    noise3(x, y, z, seed) * 0.55 +
+    noise3(x * 2.13, y * 2.13, z * 2.13, seed + 11) * 0.30 +
+    noise3(x * 4.41, y * 4.41, z * 4.41, seed + 29) * 0.15;
+  const smoothstep = (e0, e1, val) => {
+    const t = Math.max(0, Math.min(1, (val - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  // Гладкий, асимметричный, реально вырезанный скол угла + детализированный каркас рифлёной арматуры
   const buildChippedWallMesh = (wx, wz, baseMat, corners, seedBase) => {
     const halfX = TILE * 0.5;
     const halfZ = TILE * 0.5;
     const halfY = WALL_H * 0.5;
-    const g = new THREE.BoxGeometry(TILE, WALL_H, TILE, 16, 26, 16);
+    const g = new THREE.BoxGeometry(TILE, WALL_H, TILE, 20, 38, 20);
     const pos = g.attributes.position;
     const norm = g.attributes.normal;
     const uv = g.attributes.uv;
 
-    // Сгущаем вертикальные кольца к краям (шаг ~2 см на кромке угла вместо 22 см) и пересчитываем UV без растяжки
-    const remap = (t) => Math.sign(t) * (1 - Math.pow(1 - Math.abs(t), 2.15));
+    // Уплотняем кольца у рёбер (шаг ~1.2 см на угле) и пересчитываем UV строго по мировым размерам
+    const remap = (t) => Math.sign(t) * (1 - Math.pow(1 - Math.abs(t), 2.35));
     for (let i = 0; i < pos.count; i++) {
       const x = remap(pos.getX(i) / halfX) * halfX;
       const y = pos.getY(i);
@@ -637,22 +680,21 @@ export function buildLevel(scene, stage = 1) {
         kz,
         seed,
         h,
-        yCenter: 0.78 + h(1) * 0.92,
-        halfH: 0.36 + h(2) * 0.34,
-        reach: 0.19 + h(3) * 0.15,
-        maxDepth: 0.09 + h(4) * 0.06,
+        yCenter: 0.72 + h(1) * 1.12,
+        halfH: 0.34 + h(2) * 0.36,
+        reachX: 0.16 + h(3) * 0.22,
+        reachZ: 0.16 + h(4) * 0.22,
+        maxDepth: 0.095 + h(5) * 0.065,
+        skew: (h(6) - 0.5) * 0.45,
       };
     });
 
-    const nonIdx = g.toNonIndexed();
-    g.dispose();
-    const p = nonIdx.attributes.position;
-    const colors = new Float32Array(p.count * 3);
-
-    for (let i = 0; i < p.count; i++) {
-      let x = p.getX(i);
-      let y = p.getY(i);
-      let z = p.getZ(i);
+    // Индексированная геометрия (БЕЗ toNonIndexed -> плавные нормали, ноль квадратных фасеток!)
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
       const wy = y + halfY;
       let cr = 1;
       let cg = 1;
@@ -661,82 +703,141 @@ export function buildLevel(scene, stage = 1) {
       for (const sp of specs) {
         const dx = halfX - sp.kx * x;
         const dz = halfZ - sp.kz * z;
-        // Не трогаем цоколь и потолочный карниз
-        if (wy < 0.28 || wy > WALL_H - 0.28 || dx > sp.reach + 0.07 || dz > sp.reach + 0.07) continue;
+        const maxR = Math.max(sp.reachX, sp.reachZ);
+        if (wy < 0.26 || wy > WALL_H - 0.26 || dx > maxR + 0.12 || dz > maxR + 0.12) continue;
 
-        const yNorm = (wy - sp.yCenter) / sp.halfH;
-        const absY = Math.abs(yNorm);
-        if (absY >= 1.18) continue;
+        const nWarp = fbm3(dx * 5.2, wy * 3.8, dz * 5.2, sp.seed);
+        const nFine = fbm3(dx * 12.5, wy * 9.5, dz * 12.5, sp.seed + 47);
 
-        // Ломаный контур скола по высоте (без ровного овала)
-        const jagY = Math.sin(wy * 13.7 + sp.seed) * 0.22 + Math.sin(wy * 29.3 + sp.seed * 1.7) * 0.14;
-        const localReach = sp.reach * Math.max(0.25, 1.0 + jagY - absY * absY * 0.62);
-        const cornerDist = Math.hypot(dx, dz);
-        const edgeRatio = cornerDist / Math.max(0.06, localReach);
-        const vEnv = Math.max(0, 1 - Math.pow(absY / 1.05, 2.2));
-        const hEnv = Math.max(0, 1 - edgeRatio);
+        // Асимметричная вертикальная и горизонтальная форма скола без правильного овала
+        const yShifted = wy - sp.yCenter + sp.skew * (dx - dz);
+        const absY = Math.abs(yShifted) / sp.halfH + (nWarp - 0.5) * 0.52;
+        if (absY >= 1.25) continue;
 
-        if (vEnv > 0 && hEnv > 0) {
-          const rock = 0.68 + 0.32 * Math.sin(wy * 21.1 + (dx - dz) * 18.7 + sp.seed * 2.3);
-          const depth = sp.maxDepth * Math.pow(vEnv, 0.72) * Math.pow(hEnv, 0.68) * rock;
-          if (depth > 0.004) {
-            x -= sp.kx * depth * 0.72;
-            z -= sp.kz * depth * 0.72;
-            const shade = 0.26 + 0.18 * (1 - Math.min(1, depth / sp.maxDepth));
-            cr = shade * 1.04;
-            cg = shade * 0.99;
-            cb = shade * 0.91;
+        const rx = sp.reachX * (0.62 + nWarp * 0.72);
+        const rz = sp.reachZ * (0.62 + nWarp * 0.72);
+        const cornerRatio = Math.hypot(dx / rx, dz / rz) + (nFine - 0.5) * 0.34;
+        const vEnv = 1 - smoothstep(0.18, 1.05, absY);
+        const hEnv = 1 - smoothstep(0.08, 1.0, cornerRatio);
+        const mask = vEnv * hEnv;
+
+        if (mask > 0.001) {
+          const rock = 0.62 + nFine * 0.56;
+          const depth = sp.maxDepth * Math.pow(mask, 0.78) * rock;
+          // Смещение внутрь + лёгкий органичный джиттер ломает прямоугольные ряды вершин
+          x -= sp.kx * depth * 0.74;
+          z -= sp.kz * depth * 0.74;
+          const jitter = Math.min(0.012, depth * 0.16);
+          y += (nFine - 0.5) * jitter * 1.4;
+          x += (nWarp - 0.5) * jitter;
+          z += (nFine - 0.5) * jitter;
+
+          const blend = smoothstep(0.002, 0.032, depth);
+          const rustStreak = Math.max(0, 1 - Math.hypot(dx, dz) / 0.11) * Math.max(0, 0.9 - absY) * smoothstep(0.0, 0.05, depth);
+          const shade = 0.20 + 0.17 * (1 - Math.min(1, depth / sp.maxDepth)) + (nFine - 0.5) * 0.07;
+          const br = shade * 1.05 + rustStreak * 0.18;
+          const bg = shade * 0.99 + rustStreak * 0.05;
+          const bb = shade * 0.91 - rustStreak * 0.03;
+
+          cr = Math.min(cr, 1 + (br - 1) * blend);
+          cg = Math.min(cg, 1 + (bg - 1) * blend);
+          cb = Math.min(cb, 1 + (bb - 1) * blend);
+        } else {
+          // Мягкая пыльная осыпь/скол краски на кромке
+          const rim = (1 - smoothstep(0.95, 1.24, cornerRatio)) * (1 - smoothstep(0.55, 1.15, absY));
+          if (rim > 0.01) {
+            const rf = rim * 0.16;
+            cr = Math.min(cr, 1 - rf * 0.45);
+            cg = Math.min(cg, 1 - rf * 0.52);
+            cb = Math.min(cb, 1 - rf * 0.72);
           }
-        } else if (edgeRatio >= 1.0 && edgeRatio < 1.24 && absY < 1.12) {
-          // Тонкая светлая каёмка сколотой краски/штукатурки по кромке
-          cr = Math.min(cr, 0.86);
-          cg = Math.min(cg, 0.84);
-          cb = Math.min(cb, 0.78);
         }
       }
 
-      p.setXYZ(i, x, y, z);
+      pos.setXYZ(i, x, y, z);
       colors[i * 3] = cr;
       colors[i * 3 + 1] = cg;
       colors[i * 3 + 2] = cb;
     }
 
-    nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    nonIdx.computeVertexNormals();
-    const mesh = new THREE.Mesh(nonIdx, getChippedMat(baseMat));
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, getChippedMat(baseMat));
     mesh.position.set(wx, halfY, wz);
     mesh.receiveShadow = true;
     levelGroup.add(mesh);
 
-    // Тонкая ржавая арматура ВНУТРИ выемки + мелкий щебень строго НА ПОЛУ под углом
+    // Детализированный каркас рифлёной арматуры (гнутые продольные стержни + хомуты + вязальная проволока)
     for (const sp of specs) {
-      const rodCount = 1 + (sp.h(9) > 0.42 ? 1 : 0);
-      const span = sp.halfH * 1.48;
+      const cageGroup = new THREE.Group();
+      const baseDepth = sp.maxDepth * 0.34;
+      const yBot = Math.max(0.30, sp.yCenter - sp.halfH * 0.88);
+      const yTop = Math.min(WALL_H - 0.30, sp.yCenter + sp.halfH * 0.88);
+      const span = yTop - yBot;
+      const rodXs = [];
+      const rodZs = [];
+      const rodCount = 2;
+
       for (let k = 0; k < rodCount; k++) {
-        const off = k === 0 ? 0 : 0.032;
-        const rx = wx + sp.kx * (halfX - sp.maxDepth * 0.34 - (k === 1 ? off : 0));
-        const rz = wz + sp.kz * (halfZ - sp.maxDepth * 0.34 - (k === 0 ? 0 : 0.008));
-        tmpPos.set(rx, sp.yCenter + (sp.h(12 + k) - 0.5) * 0.08, rz);
-        tmpEuler.set((sp.h(15 + k) - 0.5) * 0.14, sp.h(18 + k) * 3.1, (sp.h(21 + k) - 0.5) * 0.14);
-        tmpQuat.setFromEuler(tmpEuler);
-        breakRebarMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(1, span, 1)));
+        const insetX = baseDepth + (k === 0 ? 0.008 : 0.044);
+        const insetZ = baseDepth + (k === 0 ? 0.044 : 0.008);
+        const px = wx + sp.kx * (halfX - insetX);
+        const pz = wz + sp.kz * (halfZ - insetZ);
+        rodXs.push(px);
+        rodZs.push(pz);
+        const bow = (sp.h(12 + k) - 0.35) * 0.022;
+        const twist = (sp.h(16 + k) - 0.5) * 0.014;
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(px - sp.kx * 0.018, yBot - 0.04, pz - sp.kz * 0.018),
+          new THREE.Vector3(px + sp.kx * bow * 0.65, yBot + span * 0.32, pz + sp.kz * (bow * 0.45 + twist)),
+          new THREE.Vector3(px + sp.kx * bow, yBot + span * 0.56, pz + sp.kz * (bow * 0.72 - twist)),
+          new THREE.Vector3(px + sp.kx * bow * 0.4, yBot + span * 0.78, pz + sp.kz * bow * 0.35),
+          new THREE.Vector3(px - sp.kx * 0.018, yTop + 0.04, pz - sp.kz * 0.018),
+        ]);
+        const rodMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0074, 8, false), rebarMat);
+        cageGroup.add(rodMesh);
       }
-      const chips = 3 + Math.floor(sp.h(30) * 3);
+
+      // Поперечные хомуты, огибающие угол между двумя стержнями и уходящие в бетон
+      const ties = span > 0.62 ? 3 : 2;
+      for (let t = 0; t < ties; t++) {
+        const ty = yBot + span * ((t + 1) / (ties + 1)) + (sp.h(22 + t) - 0.5) * 0.045;
+        const tilt = (sp.h(27 + t) - 0.5) * 0.032;
+        const sCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(wx + sp.kx * (halfX - baseDepth - 0.14), ty - tilt, wz + sp.kz * (halfZ - baseDepth - 0.025)),
+          new THREE.Vector3(wx + sp.kx * (halfX - baseDepth - 0.01), ty, wz + sp.kz * (halfZ - baseDepth - 0.01)),
+          new THREE.Vector3(wx + sp.kx * (halfX - baseDepth - 0.025), ty + tilt, wz + sp.kz * (halfZ - baseDepth - 0.14)),
+        ]);
+        cageGroup.add(new THREE.Mesh(new THREE.TubeGeometry(sCurve, 10, 0.0045, 7, false), rebarMat));
+
+        // Короткая скрутка вязальной проволоки на перекрестии хомута и вертикального стержня
+        const wx0 = rodXs[t % 2];
+        const wz0 = rodZs[t % 2];
+        const tieGeo = new THREE.TorusGeometry(0.0105, 0.0018, 5, 10);
+        const tieMesh = new THREE.Mesh(tieGeo, rebarMat);
+        tieMesh.position.set(wx0, ty, wz0);
+        tieMesh.rotation.set(Math.PI * 0.35 + sp.h(32 + t) * 0.4, sp.h(36 + t) * 3.1, 0.5);
+        cageGroup.add(tieMesh);
+      }
+
+      levelGroup.add(cageGroup);
+
+      // Мелкий щебень строго НА ПОЛУ под углом
+      const chips = 4 + Math.floor(sp.h(40) * 4);
       for (let m = 0; m < chips; m++) {
-        const ang = sp.h(35 + m) * Math.PI * 0.5;
-        const dist = 0.08 + sp.h(45 + m) * 0.34;
+        const ang = sp.h(45 + m) * Math.PI * 0.5;
+        const dist = 0.06 + sp.h(55 + m) * 0.42;
         const cx = wx + sp.kx * (halfX + Math.cos(ang) * dist);
         const cz = wz + sp.kz * (halfZ + Math.sin(ang) * dist);
-        const rs = 0.42 + sp.h(55 + m) * 0.88;
-        const ryScale = rs * (0.34 + sp.h(65 + m) * 0.28);
-        tmpPos.set(cx, ryScale * 0.032, cz);
-        tmpEuler.set(sp.h(70 + m) * 3, sp.h(75 + m) * 3, sp.h(80 + m) * 3);
+        const rs = 0.36 + sp.h(65 + m) * 0.85;
+        const ryScale = rs * (0.28 + sp.h(75 + m) * 0.28);
+        tmpPos.set(cx, ryScale * 0.024, cz);
+        tmpEuler.set(sp.h(80 + m) * 3, sp.h(85 + m) * 3, sp.h(90 + m) * 3);
         tmpQuat.setFromEuler(tmpEuler);
-        breakRubbleMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(rs, ryScale, rs * 0.82)));
+        breakRubbleMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(rs, ryScale, rs * (0.72 + sp.h(95 + m) * 0.4))));
       }
     }
   };
-  const rebarGeo = new THREE.CylinderGeometry(0.0068, 0.0064, 1.0, 6);
 
   for (let r = 0; r < MAP_ROWS; r++) {
     for (let c = 0; c < MAP_COLS; c++) {
@@ -759,7 +860,7 @@ export function buildLevel(scene, stage = 1) {
           for (const [kx, kz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
             if (isWalkable(c + kx, r) && isWalkable(c, r + kz) && isWalkable(c + kx, r + kz)) {
               const hash = ((c * 19 + r * 23 + (kx + 2) * 11 + (kz + 2) * 13 + stage * 7) % 9);
-              if (hash < 4) damagedCorners.push([kx, kz]);
+              if (hash < 3) damagedCorners.push([kx, kz]);
             }
           }
         }
@@ -1004,7 +1105,6 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(pilasterGeo, wallMat, trimBuckets.pilaster, false);
   makeInstanced(capGeo, darkTrimMat, trimBuckets.cap, false);
   makeInstanced(footGeo, darkTrimMat, trimBuckets.foot, false);
-  makeInstanced(rebarGeo, rebarMat, breakRebarMatrices, false);
   makeInstanced(rubbleGeo, brokenConcreteMat, breakRubbleMatrices, false);
 
   // Лужи на полу
