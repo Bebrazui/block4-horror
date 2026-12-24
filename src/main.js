@@ -64,12 +64,25 @@ const menuMain = document.getElementById('menu-main');
 const panelControls = document.getElementById('panel-controls');
 const panelSaves = document.getElementById('panel-saves');
 const savesList = document.getElementById('saves-list');
+const panelDebug = document.getElementById('panel-debug');
+const debugInfo = document.getElementById('debug-info');
 const panelSettings = document.getElementById('panel-settings');
 
 const btnStart = document.getElementById('btn-start');
 const btnStartText = document.getElementById('btn-start-text');
 const btnSaves = document.getElementById('btn-saves');
 const btnSavesBack = document.getElementById('btn-saves-back');
+const btnDebugOpen = document.getElementById('btn-debug-open');
+const btnDebugBack = document.getElementById('btn-debug-back');
+const dbgGod = document.getElementById('dbg-god');
+const dbgFreeze = document.getElementById('dbg-freeze');
+const dbgBright = document.getElementById('dbg-bright');
+const dbgBattery = document.getElementById('dbg-battery');
+const dbgFuses = document.getElementById('dbg-fuses');
+const dbgStones = document.getElementById('dbg-stones');
+const dbgOpenDoor = document.getElementById('dbg-open-door');
+const dbgKill = document.getElementById('dbg-kill');
+const dbgTpButtons = Array.from(document.querySelectorAll('.dbg-tp'));
 const btnControls = document.getElementById('btn-controls');
 const btnControlsBack = document.getElementById('btn-controls-back');
 const btnSettings = document.getElementById('btn-settings');
@@ -647,6 +660,9 @@ const game = {
   prevEntityMode: 'patrol',
   threatCharge: 0,
   spawnGrace: 2.5,
+  godMode: false,
+  freezeEntity: false,
+  fullBright: false,
   scareTimer: 0,
   scareBasePos: new THREE.Vector3(),
   scareFwd: new THREE.Vector3(),
@@ -874,8 +890,65 @@ function requestLock() {
 function showMenuSubPanel(which) {
   menuMain.classList.toggle('hidden', which !== 'main');
   panelSaves.classList.toggle('hidden', which !== 'saves');
+  panelDebug.classList.toggle('hidden', which !== 'debug');
   panelControls.classList.toggle('hidden', which !== 'controls');
   panelSettings.classList.toggle('hidden', which !== 'settings');
+}
+
+function syncDebugPanel() {
+  if (dbgGod) {
+    dbgGod.textContent = `Бессмертие: ${game.godMode ? 'вкл' : 'выкл'}`;
+    dbgGod.classList.toggle('active', game.godMode);
+  }
+  if (dbgFreeze) {
+    dbgFreeze.textContent = `Эхо: ${game.freezeEntity ? 'пауза' : 'активно'}`;
+    dbgFreeze.classList.toggle('active', game.freezeEntity);
+  }
+  if (dbgBright) {
+    dbgBright.textContent = `Свет: ${game.fullBright ? 'макс' : 'норма'}`;
+    dbgBright.classList.toggle('active', game.fullBright);
+  }
+  if (debugInfo && level) {
+    const t = worldToTile(game.pos.x, game.pos.z);
+    const ed = lastEntityDist < 900 ? `${lastEntityDist.toFixed(1)} м` : '—';
+    debugInfo.textContent = `Глава ${game.stage} · тайл ${t.col},${t.row} · до Эха: ${ed}`;
+  }
+}
+
+function debugTeleport(stage, col, row, yaw) {
+  audio.init();
+  audio.resume();
+  const doTp = () => {
+    noteOverlay.classList.add('hidden');
+    invOverlay.classList.add('hidden');
+    chapterCard.classList.add('hidden');
+    endScreen.classList.add('hidden');
+    if (game.stage !== stage || !level) {
+      loadStage(stage, true);
+    }
+    game.hasStarted = true;
+    game.pos.set(col * 3.6, game.crouching ? 1.04 : 1.66, row * 3.6);
+    game.yaw = yaw;
+    game.targetYaw = yaw;
+    game.pitch = 0;
+    game.targetPitch = 0;
+    game.threatCharge = 0;
+    game.spawnGrace = 2.5;
+    audio.registerFlickerLamps(level.lamps);
+    audio.setPaused(false);
+    updateHUD(true);
+    game.phase = 'playing';
+    window.__block4Playing = true;
+    lastTime = performance.now();
+    menuScreen.classList.add('hidden');
+    hud.classList.remove('hidden');
+    btnStartText.textContent = 'Продолжить';
+    btnRestart.classList.remove('hidden');
+    if (btnToMenu) btnToMenu.classList.remove('hidden');
+    showMenuSubPanel('main');
+    requestLock();
+  };
+  fadeTransition(doTp, 120, 180);
 }
 
 // Автосохранение и 3 ручных слота в localStorage
@@ -1656,6 +1729,99 @@ btnSaves.addEventListener('click', () => {
   showMenuSubPanel('saves');
 });
 btnSavesBack.addEventListener('click', () => showMenuSubPanel('main'));
+if (btnDebugOpen) {
+  btnDebugOpen.addEventListener('click', () => {
+    syncDebugPanel();
+    showMenuSubPanel('debug');
+  });
+}
+if (btnDebugBack) btnDebugBack.addEventListener('click', () => showMenuSubPanel('main'));
+if (dbgGod) {
+  dbgGod.addEventListener('click', () => {
+    game.godMode = !game.godMode;
+    if (game.godMode) game.threatCharge = 0;
+    syncDebugPanel();
+  });
+}
+if (dbgFreeze) {
+  dbgFreeze.addEventListener('click', () => {
+    game.freezeEntity = !game.freezeEntity;
+    if (entity && entity.root) entity.root.visible = !game.freezeEntity;
+    syncDebugPanel();
+  });
+}
+if (dbgBright) {
+  dbgBright.addEventListener('click', () => {
+    game.fullBright = !game.fullBright;
+    hemiLight.intensity = game.fullBright ? 1.85 : 0.42;
+    scene.environmentIntensity = game.fullBright ? 0.45 : 0.06;
+    renderer.toneMappingExposure = game.fullBright ? 1.35 * settings.gamma : 0.90 * settings.gamma * curExposureMult;
+    syncDebugPanel();
+  });
+}
+if (dbgBattery) {
+  dbgBattery.addEventListener('click', () => {
+    game.battery = 1.0;
+    game.flashlightOn = true;
+    updateBatteryHUD();
+    syncDebugPanel();
+  });
+}
+if (dbgFuses) {
+  dbgFuses.addEventListener('click', () => {
+    game.fusesCarried = Math.min(3, game.fusesCarried + 3);
+    updateHUD(true);
+    syncDebugPanel();
+  });
+}
+if (dbgStones) {
+  dbgStones.addEventListener('click', () => {
+    game.inventory.stones += 5;
+    if (isTouch) syncTouchButtons();
+    syncDebugPanel();
+  });
+}
+if (dbgOpenDoor) {
+  dbgOpenDoor.addEventListener('click', () => {
+    if (!level) return;
+    if (game.stage === 1 && level.panelTarget) {
+      level.panelTarget.installed = 3;
+      game.fusesInstalled = 3;
+      level.panelTarget.slotMeshes.forEach((m) => {
+        m.emissive.setHex(0x6f8a68);
+        m.emissiveIntensity = 1.25;
+      });
+      level.panelTarget.panelLight.color.setHex(0x6f8a68);
+    } else if (game.stage === 2 && level.valves) {
+      for (const v of level.valves) {
+        v.turned = true;
+        v.turnProgress = 1;
+        v.wheel.rotation.z = Math.PI * 2.5;
+        v.valveRed.color.setHex(0x52684b);
+        v.valveRed.emissive.setHex(0x21301d);
+        v.light.color.setHex(0x6f8a68);
+      }
+    }
+    openElevatorImmediate();
+    updateHUD(true);
+    syncDebugPanel();
+  });
+}
+if (dbgKill) {
+  dbgKill.addEventListener('click', () => {
+    menuScreen.classList.add('hidden');
+    endGame('caught');
+  });
+}
+dbgTpButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const st = Number(btn.dataset.stage) || 1;
+    const c = Number(btn.dataset.c) || 1;
+    const r = Number(btn.dataset.r) || 1;
+    const yaw = Number(btn.dataset.yaw) || 0;
+    debugTeleport(st, c, r, yaw);
+  });
+});
 btnControls.addEventListener('click', () => showMenuSubPanel('controls'));
 btnControlsBack.addEventListener('click', () => showMenuSubPanel('main'));
 btnSettings.addEventListener('click', () => showMenuSubPanel('settings'));
@@ -1903,6 +2069,24 @@ bindTouchBtn(btnTouchSprint, () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if ((e.code === 'Backquote' || e.code === 'F9') && !e.repeat) {
+    e.preventDefault();
+    if (game.phase === 'playing') {
+      pauseGame();
+      syncDebugPanel();
+      showMenuSubPanel('debug');
+    } else if (game.phase === 'paused' || game.phase === 'menu') {
+      const opening = panelDebug.classList.contains('hidden');
+      if (opening) {
+        syncDebugPanel();
+        showMenuSubPanel('debug');
+      } else {
+        showMenuSubPanel('main');
+      }
+    }
+    return;
+  }
+
   if (e.code === 'Escape') {
     if (game.phase === 'note') {
       closeNote();
@@ -2167,7 +2351,11 @@ function updateFlashlight(dt, time) {
   const darkBoost = !game.flashlightOn ? 0.16 : (hitDist > 3.6 ? 0.08 : 0);
   const targetMult = Math.max(0.80, Math.min(1.16, 1.0 + darkBoost - wallGlare - lampBoost));
   curExposureMult += (targetMult - curExposureMult) * Math.min(1, dt * 1.45);
-  renderer.toneMappingExposure = 0.90 * settings.gamma * curExposureMult;
+  if (game.fullBright) {
+    renderer.toneMappingExposure = 1.35 * settings.gamma;
+  } else {
+    renderer.toneMappingExposure = 0.90 * settings.gamma * curExposureMult;
+  }
 
   flashLookTmp.copy(flashPosTmp).addScaledVector(flashDirCur, 6);
   flashlightTarget.position.copy(flashLookTmp);
@@ -2474,24 +2662,25 @@ function animate(now) {
         if (level.valves[i].turned) valvesTurned++;
       }
     }
-    const entState = entity.update(
-      dt,
-      game.pos,
-      {
-        flashlightOn: game.flashlightOn,
-        crouching: game.crouching,
-        fusesInstalled: game.stage === 1 ? game.fusesInstalled : valvesTurned + 1,
-      },
-      audio
-    );
+    const entState = game.freezeEntity
+      ? { dist: 999, canSee: false, mode: 'patrol', stepped: false, lunging: false }
+      : entity.update(
+        dt,
+        game.pos,
+        {
+          flashlightOn: game.flashlightOn,
+          crouching: game.crouching,
+          fusesInstalled: game.stage === 1 ? game.fusesInstalled : valvesTurned + 1,
+        },
+        audio
+      );
     lastEntityDist = entState.dist;
-    physics.applyAnomalyPush(entity.pos, entState.mode === 'chase' ? 1.4 : 0.75);
+    if (!game.freezeEntity) physics.applyAnomalyPush(entity.pos, entState.mode === 'chase' ? 1.4 : 0.75);
 
     if (game.spawnGrace > 0) game.spawnGrace = Math.max(0, game.spawnGrace - dt);
 
-    // Плавный буфер угрозы вместо мгновенной непонятной смерти:
-    // при сближении < 2.2 м растёт шкала перехвата (~0.55–1.05 с предупреждения с красной виньеткой и тряской)
-    if (game.spawnGrace <= 0 && entState.dist < 2.2) {
+    // Плавный буфер угрозы вместо мгновенной непонятной смерти (отключается в тестовом бессмертии)
+    if (!game.godMode && game.spawnGrace <= 0 && entState.dist < 2.2) {
       game.threatCharge = Math.min(1, game.threatCharge + dt * (entState.dist < 1.15 ? 1.85 : 0.95));
       if (game.threatCharge >= 1) {
         triggerJumpscare();

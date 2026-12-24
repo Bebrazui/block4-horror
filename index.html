@@ -255,7 +255,56 @@
             </svg>
             <span>В главное меню</span>
           </button>
+
+          <button id="btn-debug-open" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+            </svg>
+            <span>Тест</span>
+          </button>
         </nav>
+
+        <!-- Меню отладки и телепортов -->
+        <section id="panel-debug" class="sub-panel hidden">
+          <div class="sub-panel-title">Тестовое меню</div>
+          <div id="debug-info" class="inv-row-sub"></div>
+          <div class="debug-group-label">Переключатели</div>
+          <div class="debug-grid">
+            <button id="dbg-god" class="inv-action" type="button">Бессмертие: выкл</button>
+            <button id="dbg-freeze" class="inv-action" type="button">Эхо: активно</button>
+            <button id="dbg-bright" class="inv-action" type="button">Свет: норма</button>
+            <button id="dbg-battery" class="inv-action" type="button">Батарея 100%</button>
+          </div>
+          <div class="debug-group-label">Предметы и двери</div>
+          <div class="debug-grid">
+            <button id="dbg-fuses" class="inv-action" type="button">+3 предохранителя</button>
+            <button id="dbg-stones" class="inv-action" type="button">+5 камней</button>
+            <button id="dbg-open-door" class="inv-action" type="button">Открыть лифт/шлюз</button>
+            <button id="dbg-kill" class="inv-action" type="button">Экран смерти</button>
+          </div>
+          <div class="debug-group-label">Телепорт · Секция II</div>
+          <div class="debug-grid">
+            <button class="inv-action dbg-tp" type="button" data-stage="1" data-c="1" data-r="1" data-yaw="-1.57">Старт</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="1" data-c="11" data-r="9" data-yaw="-1.57">Щиток и лифт</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="1" data-c="11" data-r="1" data-yaw="0">Предохр. 1</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="1" data-c="1" data-r="9" data-yaw="3.14">Предохр. 2</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="1" data-c="6" data-r="5" data-yaw="0">Предохр. 3</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="1" data-c="1" data-r="3" data-yaw="-1.57">Угол и шкафы</button>
+          </div>
+          <div class="debug-group-label">Телепорт · Верхний шлюз</div>
+          <div class="debug-grid">
+            <button class="inv-action dbg-tp" type="button" data-stage="2" data-c="1" data-r="1" data-yaw="-1.57">Старт</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="2" data-c="11" data-r="1" data-yaw="0">Вентиль 1</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="2" data-c="1" data-r="9" data-yaw="3.14">Вентиль 2</button>
+            <button class="inv-action dbg-tp" type="button" data-stage="2" data-c="11" data-r="9" data-yaw="-1.57">Шлюз выхода</button>
+          </div>
+          <button id="btn-debug-back" class="btn" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            <span>Назад</span>
+          </button>
+        </section>
 
         <!-- Отдельная панель управления (только в меню) -->
         <section id="panel-controls" class="sub-panel hidden">

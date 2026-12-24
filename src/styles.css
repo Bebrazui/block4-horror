@@ -860,6 +860,34 @@ html.is-touch .hud-corner {
   gap: 6px;
 }
 
+.debug-group-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+  margin-top: 2px;
+}
+
+.debug-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.debug-grid .inv-action {
+  text-align: center;
+  padding: 7px 6px;
+}
+
+.debug-grid .inv-action.active {
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+#panel-debug {
+  max-height: 82vh;
+  overflow-y: auto;
+}
+
 /* Спокойный, сдержанный экран смерти/финала */
 .end-overlay {
   justify-content: center;
