@@ -299,15 +299,15 @@ scene.add(hemiLight);
 const flashlightTarget = new THREE.Object3D();
 scene.add(flashlightTarget);
 
-const flashlight = new THREE.SpotLight(0xefe6d4, 15.5, 24, 0.76, 0.92, 1.48);
+const flashlight = new THREE.SpotLight(0xefe6d4, 15.5, 24, 0.78, 0.96, 1.48);
 flashlight.castShadow = settings.shadows;
 const initShadowSz = settings.gfxPreset === 'high' && !isTouch ? 1024 : 512;
 flashlight.shadow.mapSize.set(initShadowSz, initShadowSz);
 flashlight.shadow.camera.near = 0.15;
 flashlight.shadow.camera.far = 18;
-flashlight.shadow.bias = -0.0004;
-flashlight.shadow.normalBias = 0.025;
-flashlight.shadow.radius = 2.2;
+flashlight.shadow.bias = -0.0008;
+flashlight.shadow.normalBias = 0.045;
+flashlight.shadow.radius = 3.0;
 flashlight.target = flashlightTarget;
 scene.add(flashlight);
 
@@ -404,9 +404,9 @@ mobileRenderRefs = { bloomPass, flashlight };
 const nearGlow = new THREE.PointLight(0xdfd3ba, 0.62, 5.2, 1.7);
 scene.add(nearGlow);
 
-// Лёгкий объёмный конус луча фонарика в сыром тумане (1 меш, 0 теней, мягкое затухание по краям)
-const beamGeo = new THREE.CylinderGeometry(0.06, 2.35, 8.2, 20, 1, true);
-beamGeo.translate(0, -4.1, 0);
+// Лёгкий объёмный конус луча фонарика (мягкий Fresnel и быстрое затухание, без резких полос при пересечении со стеной)
+const beamGeo = new THREE.CylinderGeometry(0.05, 1.65, 5.6, 32, 1, true);
+beamGeo.translate(0, -2.8, 0);
 beamGeo.rotateX(-Math.PI * 0.5);
 const beamMat = new THREE.ShaderMaterial({
   transparent: true,
@@ -415,7 +415,7 @@ const beamMat = new THREE.ShaderMaterial({
   blending: THREE.AdditiveBlending,
   uniforms: {
     uColor: { value: new THREE.Color(0xefe4cc) },
-    uOpacity: { value: 0.055 },
+    uOpacity: { value: 0.024 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -436,8 +436,8 @@ const beamMat = new THREE.ShaderMaterial({
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     void main() {
-      float along = smoothstep(0.0, 0.16, 1.0 - vUv.y) * smoothstep(0.0, 0.85, vUv.y);
-      float fresnel = pow(max(0.0, abs(dot(vNormalV, vViewDir))), 2.2);
+      float along = smoothstep(0.0, 0.22, 1.0 - vUv.y) * pow(max(0.0, vUv.y), 1.85);
+      float fresnel = pow(max(0.0, abs(dot(vNormalV, vViewDir))), 2.8);
       gl_FragColor = vec4(uColor, along * fresnel * uOpacity);
     }
   `,
@@ -2169,7 +2169,7 @@ function updateFlashlight(dt, time) {
   if (flashBeam.visible) {
     flashBeam.position.copy(flashPosTmp);
     flashBeam.lookAt(flashLookTmp);
-    beamMat.uniforms.uOpacity.value = Math.min(0.06, (intensity / 15.5) * 0.052);
+    beamMat.uniforms.uOpacity.value = Math.min(0.028, (intensity / 15.5) * 0.024);
   }
 }
 

@@ -2642,42 +2642,47 @@ export function createPanelFaceMaterial() {
   });
 }
 
-// Реалистичная оптика отражателя фонарика: яркое ядро (hotspot) + мягкая корона + широкая засветка (spill) без жёсткого круга
+// Плавная оптика отражателя фонарика без концентрических колец и ступенчатых полос (512×512 + честный дизеринг)
 export function createFlashlightGoboTexture() {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(size, size);
   const c = size * 0.5;
   const invC = 1 / c;
+  const smoothstep = (e0, e1, v) => {
+    const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dx = (x - c) * invC;
       const dy = (y - c) * invC;
       const r = Math.hypot(dx, dy);
-      if (r >= 1.0) continue;
+      if (r >= 0.99) {
+        const idx = (y * size + x) * 4;
+        img.data[idx + 3] = 255;
+        continue;
+      }
 
-      // 1. Узкое яркое центральное пятно (hotspot)
-      const hotspot = Math.exp(-r * r * 14.5) * 0.85;
-      // 2. Плавная промежуточная корона
-      const corona = Math.exp(-r * r * 4.2) * 0.42;
-      // 3. Широкая мягкая боковая засветка (spill) до самого края
-      const edge = Math.max(0, 1 - r);
-      const spill = Math.pow(edge, 1.85) * 0.36;
-      // 4. Едва заметная неровность параболического отражателя
-      const ring = Math.exp(-Math.pow((r - 0.56) / 0.11, 2)) * 0.045;
-      // 5. Тёплое смещение к краям (цветовая температура оптики: белый центр -> чуть теплее край)
-      const warmShift = Math.min(1, r * 1.15);
-      // 6. Лёгкий дизеринг против ступенчатого бандинга на OLED
-      const dither = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) - 0.5) * 1.6;
+      // Монотонное плавное падение без колец: ядро -> корона -> широкая мягкая засветка до нуля
+      const hotspot = Math.exp(-r * r * 11.5) * 0.62;
+      const corona = Math.exp(-r * r * 3.4) * 0.34;
+      const spill = (1 - smoothstep(0.0, 0.98, r)) * 0.28;
+      const edgeFade = 1 - smoothstep(0.68, 0.98, r);
+      const lum = Math.min(1, (hotspot + corona + spill) * edgeFade);
+      const warmShift = Math.min(1, r * 1.1);
 
-      const lum = Math.min(1, hotspot + corona + spill + ring);
+      // Честный несмещённый дизеринг (убирает ступенчатый бандинг в тёмной зоне луча)
+      const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      const dither = (h - Math.floor(h) - 0.5) * 2.2;
+
       const idx = (y * size + x) * 4;
       img.data[idx] = Math.max(0, Math.min(255, Math.round(lum * 255 + dither)));
-      img.data[idx + 1] = Math.max(0, Math.min(255, Math.round(lum * (252 - warmShift * 14) + dither)));
-      img.data[idx + 2] = Math.max(0, Math.min(255, Math.round(lum * (242 - warmShift * 34) + dither)));
+      img.data[idx + 1] = Math.max(0, Math.min(255, Math.round(lum * (252 - warmShift * 12) + dither)));
+      img.data[idx + 2] = Math.max(0, Math.min(255, Math.round(lum * (244 - warmShift * 26) + dither)));
       img.data[idx + 3] = 255;
     }
   }
@@ -2685,6 +2690,9 @@ export function createFlashlightGoboTexture() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
