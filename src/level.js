@@ -565,13 +565,17 @@ export function buildLevel(scene, stage = 1) {
     bbNS: [], bbEW: [], crownNS: [], crownEW: [], pilaster: [], cap: [], foot: [],
     archJamb: [], archLintelNS: [], archLintelEW: [], archSillNS: [], archSillEW: [], bulkheadNS: [], bulkheadEW: [],
   };
-  const archJambGeo = new THREE.BoxGeometry(0.28, WALL_H, 0.34);
-  const archLintelNSGeo = new THREE.BoxGeometry(TILE, 0.56, 0.36);
-  const archLintelEWGeo = new THREE.BoxGeometry(0.36, 0.56, TILE);
-  const archSillNSGeo = new THREE.BoxGeometry(TILE - 0.1, 0.02, 0.28);
-  const archSillEWGeo = new THREE.BoxGeometry(0.28, 0.02, TILE - 0.1);
-  const bulkheadNSGeo = new THREE.BoxGeometry(TILE, 0.34, 0.48);
-  const bulkheadEWGeo = new THREE.BoxGeometry(0.48, 0.34, TILE);
+  const archJambGeo = makeWorldBoxGeo(0.28, WALL_H, 0.34, 1.6);
+  const archLintelNSGeo = makeWorldBoxGeo(TILE, 0.56, 0.36, 1.8);
+  const archLintelEWGeo = makeWorldBoxGeo(0.36, 0.56, TILE, 1.8);
+  const archSillNSGeo = makeWorldBoxGeo(TILE - 0.1, 0.02, 0.28, 1.4);
+  const archSillEWGeo = makeWorldBoxGeo(0.28, 0.02, TILE - 0.1, 1.4);
+  const bulkheadNSGeo = makeWorldBoxGeo(TILE, 0.34, 0.48, 2.0);
+  const bulkheadEWGeo = makeWorldBoxGeo(0.48, 0.34, TILE, 2.0);
+  const lampTileSet = new Set(['1,1', '6,1', '11,1', '2,5', '6,5', '10,5', '1,9', '6,9', '11,9']);
+  const jboxLidGeo = new THREE.BoxGeometry(0.19, 0.21, 0.018);
+  const jboxBoltGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.012, 6);
+  jboxBoltGeo.rotateX(Math.PI * 0.5);
   const grilleGeo = new THREE.BoxGeometry(0.62, 0.032, 0.28);
   const hangerGeo = new THREE.BoxGeometry(0.04, 0.42, 0.04);
   const capGeo = new THREE.BoxGeometry(0.3, 0.14, 0.3);
@@ -681,7 +685,8 @@ export function buildLevel(scene, stage = 1) {
     const halfX = TILE * 0.5;
     const halfZ = TILE * 0.5;
     const halfY = WALL_H * 0.5;
-    const g = new THREE.BoxGeometry(TILE, WALL_H, TILE, 20, 38, 20);
+    // 14×24×14 с уплотнением к кромкам сохраняет шаг ~1.8 см на сколе, но режет треугольники в >2× раза (для бюджетных GPU)
+    const g = new THREE.BoxGeometry(TILE, WALL_H, TILE, 14, 24, 14);
     const pos = g.attributes.position;
     const norm = g.attributes.normal;
     const uv = g.attributes.uv;
@@ -827,7 +832,7 @@ export function buildLevel(scene, stage = 1) {
           new THREE.Vector3(px + sp.kx * bow * 0.4, yBot + span * 0.78, pz + sp.kz * bow * 0.35),
           new THREE.Vector3(px - sp.kx * 0.018, yTop + 0.04, pz - sp.kz * 0.018),
         ]);
-        const rodMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0074, 8, false), rebarMat);
+        const rodMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.0074, 6, false), rebarMat);
         cageGroup.add(rodMesh);
       }
 
@@ -841,12 +846,12 @@ export function buildLevel(scene, stage = 1) {
           new THREE.Vector3(wx + sp.kx * (halfX - baseDepth - 0.01), ty, wz + sp.kz * (halfZ - baseDepth - 0.01)),
           new THREE.Vector3(wx + sp.kx * (halfX - baseDepth - 0.025), ty + tilt, wz + sp.kz * (halfZ - baseDepth - 0.14)),
         ]);
-        cageGroup.add(new THREE.Mesh(new THREE.TubeGeometry(sCurve, 10, 0.0045, 7, false), rebarMat));
+        cageGroup.add(new THREE.Mesh(new THREE.TubeGeometry(sCurve, 7, 0.0045, 5, false), rebarMat));
 
         // Короткая скрутка вязальной проволоки на перекрестии хомута и вертикального стержня
         const wx0 = rodXs[t % 2];
         const wz0 = rodZs[t % 2];
-        const tieGeo = new THREE.TorusGeometry(0.0105, 0.0018, 5, 10);
+        const tieGeo = new THREE.TorusGeometry(0.0105, 0.0018, 4, 8);
         const tieMesh = new THREE.Mesh(tieGeo, rebarMat);
         tieMesh.position.set(wx0, ty, wz0);
         tieMesh.rotation.set(Math.PI * 0.35 + sp.h(32 + t) * 0.4, sp.h(36 + t) * 3.1, 0.5);
@@ -893,7 +898,7 @@ export function buildLevel(scene, stage = 1) {
           for (const [kx, kz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
             if (isWalkable(c + kx, r) && isWalkable(c, r + kz) && isWalkable(c + kx, r + kz)) {
               const hash = ((c * 19 + r * 23 + (kx + 2) * 11 + (kz + 2) * 13 + stage * 7) % 9);
-              if (hash < 3) damagedCorners.push([kx, kz]);
+              if (hash < 2) damagedCorners.push([kx, kz]);
             }
           }
         }
@@ -943,25 +948,26 @@ export function buildLevel(scene, stage = 1) {
         ceilMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
         ceilColors.push(new THREE.Color(cAO, cAO, cAO * 1.02));
 
-        // Стальные дверные рамы с перемычкой и порогом в узких коридорах (ломают монотонную коробку)
-        const isNotDoorZone = !(c === 1 && r === 1) && !(c === 11 && r === 5);
+        // Стальные дверные рамы с перемычкой и порогом в узких коридорах (не пересекаем лампы и лифт)
+        const isLampTile = lampTileSet.has(`${c},${r}`);
+        const isNotDoorZone = !(c === 1 && r === 1) && !(c === 11 && r === 9) && !isLampTile;
         const narrowNS = !isWalkable(c - 1, r) && !isWalkable(c + 1, r) && isWalkable(c, r - 1) && isWalkable(c, r + 1);
         const narrowEW = !isWalkable(c, r - 1) && !isWalkable(c, r + 1) && isWalkable(c - 1, r) && isWalkable(c + 1, r);
         let placedArch = false;
-        if (isNotDoorZone && narrowNS && (c + r + stage) % 2 === 0) {
+        if (isNotDoorZone && narrowNS && (c + r + stage) % 3 === 0) {
           pushTr(trimBuckets.archJamb, wx - (TILE * 0.5 - 0.14), WALL_H * 0.5, wz);
           pushTr(trimBuckets.archJamb, wx + (TILE * 0.5 - 0.14), WALL_H * 0.5, wz);
           pushTr(trimBuckets.archLintelNS, wx, WALL_H - 0.28, wz);
           pushTr(trimBuckets.archSillNS, wx, 0.01, wz);
           placedArch = true;
-        } else if (isNotDoorZone && narrowEW && (c + r + stage) % 2 === 0) {
+        } else if (isNotDoorZone && narrowEW && (c + r + stage) % 3 === 0) {
           pushTr(trimBuckets.archJamb, wx, WALL_H * 0.5, wz - (TILE * 0.5 - 0.14));
           pushTr(trimBuckets.archJamb, wx, WALL_H * 0.5, wz + (TILE * 0.5 - 0.14));
           pushTr(trimBuckets.archLintelEW, wx, WALL_H - 0.28, wz);
           pushTr(trimBuckets.archSillEW, wx, 0.01, wz);
           placedArch = true;
         }
-        // Пониженные бетонные перемычки потолка на части проходов (перепад высоты потолка)
+        // Пониженные бетонные перемычки потолка строго на стыках плит (никогда не режут плафоны ламп)
         if (!placedArch && isNotDoorZone && (c * 7 + r * 11 + stage * 3) % 5 === 0) {
           if (isWalkable(c, r - 1) && isWalkable(c, r + 1)) {
             pushTr(trimBuckets.bulkheadNS, wx, WALL_H - 0.17, wz);
@@ -1008,11 +1014,24 @@ export function buildLevel(scene, stage = 1) {
           }
         }
         if ((c + r) % 3 === 0 && !isWalkable(c, r + 1)) {
-          const jbox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.08), darkTrimMat);
-          jbox.position.set(wx - 0.8, 1.85, wz + TILE * 0.475);
+          const jx = wx - 0.8;
+          const jz = wz + TILE * 0.475;
+          const jbox = new THREE.Mesh(makeWorldBoxGeo(0.22, 0.24, 0.08, 0.6), darkTrimMat);
+          jbox.position.set(jx, 1.85, jz);
           levelGroup.add(jbox);
+          const lid = new THREE.Mesh(jboxLidGeo, darkMetalMat);
+          lid.position.set(jx, 1.85, jz - 0.044);
+          levelGroup.add(lid);
+          for (const [bx, by] of [[-0.075, -0.085], [0.075, -0.085], [-0.075, 0.085], [0.075, 0.085]]) {
+            const bolt = new THREE.Mesh(jboxBoltGeo, brassMat);
+            bolt.position.set(jx + bx, 1.85 + by, jz - 0.055);
+            levelGroup.add(bolt);
+          }
+          const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.04, 8), brassMat);
+          gland.position.set(jx, 1.98, jz);
+          levelGroup.add(gland);
           const conduit = new THREE.Mesh(conduitGeo, darkTrimMat);
-          conduit.position.set(wx - 0.8, 2.6, wz + TILE * 0.475);
+          conduit.position.set(jx, 2.6, jz);
           levelGroup.add(conduit);
         }
 
@@ -1079,11 +1098,20 @@ export function buildLevel(scene, stage = 1) {
           const xRight = wx + 1.15;
           const yBox = 2.52;
 
-          // Две распределительные коробки вплотную к стене + латунные сальники входа кабеля
+          // Две детализированные распределительные коробки с крышкой, винтами и латунными сальниками
           for (const bx of [xLeft, xRight]) {
-            const box = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.09), darkMetalMat);
+            const box = new THREE.Mesh(makeWorldBoxGeo(0.18, 0.2, 0.09, 0.6), darkMetalMat);
             box.position.set(bx, yBox, zWall + 0.045);
             levelGroup.add(box);
+            const lid = new THREE.Mesh(jboxLidGeo, darkTrimMat);
+            lid.scale.set(0.84, 0.84, 1);
+            lid.position.set(bx, yBox, zWall + 0.094);
+            levelGroup.add(lid);
+            for (const [cx, cy] of [[-0.06, -0.068], [0.06, -0.068], [-0.06, 0.068], [0.06, 0.068]]) {
+              const bolt = new THREE.Mesh(jboxBoltGeo, brassMat);
+              bolt.position.set(bx + cx, yBox + cy, zWall + 0.105);
+              levelGroup.add(bolt);
+            }
             const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 8), brassMat);
             gland.rotation.z = Math.PI * 0.5;
             gland.position.set(bx + (bx < wx ? 0.1 : -0.1), yBox - 0.02, zWall + 0.065);
@@ -1194,7 +1222,7 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(bulkheadEWGeo, ceilMat, trimBuckets.bulkheadEW, false);
   makeInstanced(rubbleGeo, brokenConcreteMat, breakRubbleMatrices, false);
 
-  // Стальные индустриальные шкафы у глухих участков стен (дают узнаваемый силуэт и быт бункера)
+  // Стальные индустриальные шкафы с рельефными створками, петлями, проушиной замка и табличкой
   const addWallLocker = (c, r, wallDir) => {
     const wx = c * TILE;
     const wz = r * TILE;
@@ -1202,26 +1230,48 @@ export function buildLevel(scene, stage = 1) {
     const lw = 0.88;
     const lh = 1.96;
     const ld = 0.34;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(lw, lh, ld), metalMat);
+    const body = new THREE.Mesh(makeWorldBoxGeo(lw, lh, ld, 1.25), metalMat);
     body.position.y = lh * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     g.add(body);
-    // Две створки, жалюзи вентиляции, цоколь и металлические ручки
-    const base = new THREE.Mesh(new THREE.BoxGeometry(lw + 0.02, 0.1, ld + 0.02), darkTrimMat);
+    const base = new THREE.Mesh(makeWorldBoxGeo(lw + 0.02, 0.1, ld + 0.02, 1.0), darkTrimMat);
     base.position.y = 0.05;
     g.add(base);
-    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.018, lh - 0.16, 0.016), darkMetalMat);
-    seam.position.set(0, lh * 0.5 + 0.04, ld * 0.5 + 0.005);
+    const cap = new THREE.Mesh(makeWorldBoxGeo(lw + 0.03, 0.04, ld + 0.03, 1.0), darkTrimMat);
+    cap.position.y = lh + 0.015;
+    g.add(cap);
+    // Центральная планка, петли и проушина под навесной замок
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.02, lh - 0.14, 0.018), darkMetalMat);
+    seam.position.set(0, lh * 0.5 + 0.04, ld * 0.5 + 0.006);
     g.add(seam);
-    for (const sx of [-0.22, 0.22]) {
-      const vent = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), ventGrilleMat);
-      vent.position.set(sx, lh - 0.26, ld * 0.5 + 0.006);
-      g.add(vent);
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.12, 0.032), chromeMat);
-      handle.position.set(sx * 0.32, 1.04, ld * 0.5 + 0.018);
+    for (const sx of [-1, 1]) {
+      const xDoor = sx * 0.22;
+      const ventTop = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), ventGrilleMat);
+      ventTop.position.set(xDoor, lh - 0.26, ld * 0.5 + 0.007);
+      g.add(ventTop);
+      const ventBot = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.11), ventGrilleMat);
+      ventBot.position.set(xDoor, 0.28, ld * 0.5 + 0.007);
+      g.add(ventBot);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.14, 0.034), chromeMat);
+      handle.position.set(sx * 0.068, 1.04, ld * 0.5 + 0.018);
       g.add(handle);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.052, 0.01), brassMat);
+      plate.position.set(xDoor, lh - 0.48, ld * 0.5 + 0.007);
+      g.add(plate);
+      for (const hy of [0.42, 1.02, 1.62]) {
+        const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.068, 8), darkMetalMat);
+        hinge.position.set(sx * (lw * 0.5 - 0.01), hy, ld * 0.5 + 0.008);
+        g.add(hinge);
+      }
     }
+    // Проушина и навесной замок
+    const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.026, 0.028), darkMetalMat);
+    hasp.position.set(0, 1.04, ld * 0.5 + 0.018);
+    g.add(hasp);
+    const lockBody = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.044, 0.02), brassMat);
+    lockBody.position.set(0, 1.005, ld * 0.5 + 0.024);
+    g.add(lockBody);
     const off = TILE * 0.5 - ld * 0.5 - 0.01;
     let ox = 0;
     let oz = 0;
@@ -1678,12 +1728,52 @@ export function buildLevel(scene, stage = 1) {
     addAcousticSensor(7, 9, 'south');
   }
 
-  // Дверь лифта (Глава 1) или гермозатвор выхода (Глава 2)
+  // Дверь лифта (Глава 1) или гермозатвор выхода (Глава 2) с полноценной рамой, козырьком, кнопкой и рёбрами
   const elevX = 11 * TILE + TILE * 0.49;
   const elevZ = 9 * TILE;
-  const elevatorDoor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.65, 2.15), elevatorMat);
+  const elevGroup = new THREE.Group();
+  const doorGeo = new THREE.BoxGeometry(0.14, 2.65, 2.15);
+  const elevatorDoor = new THREE.Mesh(doorGeo, elevatorMat);
   elevatorDoor.position.set(elevX, 1.325, elevZ);
+  // Силовые рёбра жёсткости и ручка на самом полотне (ездят вверх вместе с дверью)
+  for (const ry of [-0.88, -0.05, 0.88]) {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.08, 1.98), darkTrimMat);
+    rib.position.set(-0.075, ry, 0);
+    elevatorDoor.add(rib);
+  }
+  const barHandle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.04, 0.72), chromeMat);
+  barHandle.position.set(-0.1, -0.22, 0);
+  elevatorDoor.add(barHandle);
   levelGroup.add(elevatorDoor);
+
+  // Боковые откосы, болты и стальной порог гермозатвора
+  for (const sz of [-1.14, 1.14]) {
+    const jamb = new THREE.Mesh(makeWorldBoxGeo(0.24, 2.76, 0.16, 1.5), darkTrimMat);
+    jamb.position.set(elevX - 0.03, 1.38, elevZ + sz);
+    elevGroup.add(jamb);
+    for (const by of [0.35, 1.05, 1.75, 2.45]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.025, 6), brassMat);
+      bolt.rotation.z = Math.PI * 0.5;
+      bolt.position.set(elevX - 0.155, by, elevZ + sz);
+      elevGroup.add(bolt);
+    }
+  }
+  const elevSill = new THREE.Mesh(makeWorldBoxGeo(0.32, 0.035, 2.38, 1.4), darkMetalMat);
+  elevSill.position.set(elevX - 0.06, 0.017, elevZ);
+  elevGroup.add(elevSill);
+
+  // Настенный пульт вызова лифта с кнопкой и трубкой проводки
+  const callBox = new THREE.Mesh(makeWorldBoxGeo(0.08, 0.28, 0.16, 0.6), darkTrimMat);
+  callBox.position.set(elevX - 0.05, 1.28, elevZ - 1.36);
+  elevGroup.add(callBox);
+  const callBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.02, 12), brassMat);
+  callBtn.rotation.z = Math.PI * 0.5;
+  callBtn.position.set(elevX - 0.095, 1.28, elevZ - 1.36);
+  elevGroup.add(callBtn);
+  const callConduit = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.45, 6), darkMetalMat);
+  callConduit.position.set(elevX - 0.05, 2.12, elevZ - 1.36);
+  elevGroup.add(callConduit);
+  levelGroup.add(elevGroup);
 
   // Полоса холодного рассветного света за гермозатвором на 2-м уровне
   if (stage === 2) {
@@ -1700,9 +1790,13 @@ export function buildLevel(scene, stage = 1) {
   elevFrameTop.position.set(elevX - 0.03, 2.76, elevZ);
   levelGroup.add(elevFrameTop);
 
+  // Индикатор в стальном козырьке
+  const indHood = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.54), darkTrimMat);
+  indHood.position.set(elevX - 0.06, 2.98, elevZ);
+  levelGroup.add(indHood);
   const elevIndicatorMat = new THREE.MeshBasicMaterial({ color: 0x8f2d2a });
-  const elevIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.45), elevIndicatorMat);
-  elevIndicator.position.set(elevX - 0.08, 2.98, elevZ);
+  const elevIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.44), elevIndicatorMat);
+  elevIndicator.position.set(elevX - 0.12, 2.98, elevZ);
   levelGroup.add(elevIndicator);
 
   const elevatorTarget = {
