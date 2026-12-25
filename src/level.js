@@ -330,13 +330,13 @@ function createDetailedFuse(mats) {
 
   const wire = new THREE.Mesh(
     new THREE.CylinderGeometry(0.003, 0.003, 0.074, 6),
-    new THREE.MeshBasicMaterial({ color: 0xe6bf6a })
+    mats.brassMat
   );
   wire.rotation.z = Math.PI * 0.5;
   wire.position.set(0, 0.046, 0);
   g.add(wire);
 
-  return { group: g, haloColor: 0xb88f46 };
+  return { group: g };
 }
 
 // Проработанный печатный лист-журнал (сюжетная записка с настоящей текстурой бумаги, сгиба и штампа)
@@ -431,7 +431,10 @@ function createValveAssembly(wx, wz, mats) {
   );
   gaugeDial.position.set(0.28, 1.66, 0.054);
   g.add(gaugeDial);
-  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.046, 0.006), new THREE.MeshBasicMaterial({ color: 0x6e241e }));
+  const needle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.006, 0.046, 0.006),
+    new THREE.MeshStandardMaterial({ color: 0x6e241e, roughness: 0.65, metalness: 0.15 })
+  );
   needle.position.set(0.272, 1.674, 0.057);
   needle.rotation.z = 0.65;
   g.add(needle);
@@ -2466,19 +2469,6 @@ export function buildLevel(scene, stage = 1) {
     bat.group.position.set(wx - 0.04, table.topY + 0.045, wz + 0.02);
     levelGroup.add(bat.group);
 
-    // Бесплатный мягкий Sprite-ореол вместо тяжёлого PointLight
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: lightHaloTex,
-      color: bat.haloColor,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }));
-    halo.position.set(wx - 0.04, table.topY + 0.14, wz + 0.02);
-    halo.scale.set(0.62, 0.42, 1);
-    levelGroup.add(halo);
-
     const scrapCap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 12), darkMetalMat);
     scrapCap.position.set(wx + 0.16, table.topY + 0.011, wz - 0.08);
     levelGroup.add(scrapCap);
@@ -2488,7 +2478,7 @@ export function buildLevel(scene, stage = 1) {
       id,
       label: 'Батарейка для фонаря',
       group: bat.group,
-      halo,
+      halo: null,
       hitPos: new THREE.Vector3(wx, table.topY + 0.08, wz),
       radius: 0.85,
       collected: false,
@@ -2601,24 +2591,12 @@ export function buildLevel(scene, stage = 1) {
       fuse.group.rotation.y = rotY + 0.08;
       levelGroup.add(fuse.group);
 
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: lightHaloTex,
-        color: fuse.haloColor,
-        transparent: true,
-        opacity: 0.48,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }));
-      halo.position.set(wx, table.topY + 0.18, wz);
-      halo.scale.set(0.75, 0.48, 1);
-      levelGroup.add(halo);
-
       interactables.push({
         type: 'fuse',
         id,
         label: 'Предохранитель для щитка',
         group: fuse.group,
-        halo,
+        halo: null,
         hitPos: new THREE.Vector3(wx, table.topY + 0.09, wz),
         radius: 0.9,
         collected: false,
