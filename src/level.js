@@ -2659,71 +2659,92 @@ export function buildLevel(scene, stage = 1) {
       penMatA, penMatB, penMatC, plasticMat, deskLampShadeMat, lampBulbMat, mugMat
     );
 
-    // Внутренняя обшивка стен офиса тайл-к-тайлу (без растяжения текстуры и без бетонных болтов)
-    const offMinX = 8.5 * TILE + 0.025;
-    const offMaxX = 11.5 * TILE - 0.025;
-    const offMinZ = 0.5 * TILE + 0.025;
-    const offMaxZ = 1.5 * TILE - 0.025;
-    const offW = offMaxX - offMinX;
-    const offD = offMaxZ - offMinZ;
-    const offMidX = (offMinX + offMaxX) * 0.5;
-    const offMidZ = (offMinZ + offMaxZ) * 0.5;
-    const wallPanels = [];
-    const pushOfficePanel = (w, px, pz, ry) => {
-      const g = new THREE.PlaneGeometry(w, WALL_H);
-      g.rotateY(ry);
-      g.translate(px, WALL_H * 0.5, pz);
-      wallPanels.push(g);
-    };
-    for (const cSec of [9, 10, 11]) {
-      pushOfficePanel(TILE, cSec * TILE, offMinZ, 0);              // северная стена
-    }
-    pushOfficePanel(offD, offMinX, offMidZ, Math.PI * 0.5);        // западная стена (9)
-    pushOfficePanel(offD, offMaxX, offMidZ, -Math.PI * 0.5);       // восточная стена (11)
-    pushOfficePanel(TILE, 10 * TILE, offMaxZ, Math.PI);            // южная стена (10)
-    pushOfficePanel(TILE, 11 * TILE, offMaxZ, Math.PI);            // южная стена (11)
-    const officeWallsMesh = new THREE.Mesh(mergeGeoList(wallPanels), officeWallMat);
-    officeWallsMesh.receiveShadow = true;
-    levelGroup.add(officeWallsMesh);
-    // Пол: потёртый линолеум поверх коридорной плитки
-    const officeFloor = new THREE.Mesh(new THREE.PlaneGeometry(offW, offD), officeFloorMat);
-    officeFloor.rotation.x = -Math.PI * 0.5;
-    officeFloor.position.set(offMidX, 0.011, offMidZ);
-    officeFloor.receiveShadow = true;
-    levelGroup.add(officeFloor);
-    // Деревянные плинтусы по периметру офиса
-    const baseParts = [
-      placeGeo(new THREE.BoxGeometry(offW, 0.13, 0.04), offMidX, 0.065, offMinZ + 0.02),
-      placeGeo(new THREE.BoxGeometry(0.04, 0.13, offD), offMinX + 0.02, 0.065, offMidZ),
-      placeGeo(new THREE.BoxGeometry(0.04, 0.13, offD), offMaxX - 0.02, 0.065, offMidZ),
-      placeGeo(new THREE.BoxGeometry(TILE * 2 - 0.025, 0.13, 0.04), 10.5 * TILE, 0.065, offMaxZ - 0.02),
-    ];
-    levelGroup.add(new THREE.Mesh(mergeGeoList(baseParts), woodMat));
-
+    // Внутренняя обшивка стен офиса тайл-к-тайлу + тамбур у двери (9, 2) без голых бетонных боковин!
     const doorTileX = 9 * TILE;
     const doorTileZ = 2 * TILE;
     const dOpenW = 1.24;
     const dOpenH = 2.28;
     const sideW = (TILE - dOpenW) * 0.5;
+    const offMinX = 8.5 * TILE + 0.025;
+    const offMaxX = 11.5 * TILE - 0.025;
+    const offMinZ = 0.5 * TILE + 0.025;
+    const offMaxZ = 1.5 * TILE - 0.025;
+    const vestMaxX = 9.5 * TILE - 0.025;
+    const vestEndZ = doorTileZ - 0.125;
+    const vestD = vestEndZ - offMaxZ;
+    const vestMidZ = (offMaxZ + vestEndZ) * 0.5;
+    const offW = offMaxX - offMinX;
+    const offD = offMaxZ - offMinZ;
+    const offMidX = (offMinX + offMaxX) * 0.5;
+    const offMidZ = (offMinZ + offMaxZ) * 0.5;
+    const wallPanels = [];
+    const pushOfficePanel = (w, h, px, py, pz, ry, uMax = 1, vMin = 0, vMax = 1) => {
+      const g = new THREE.PlaneGeometry(w, h);
+      if (uMax !== 1 || vMin !== 0 || vMax !== 1) {
+        const uv = g.attributes.uv;
+        for (let i = 0; i < uv.count; i++) {
+          uv.setXY(i, uv.getX(i) * uMax, vMin + uv.getY(i) * (vMax - vMin));
+        }
+      }
+      g.rotateY(ry);
+      g.translate(px, py, pz);
+      wallPanels.push(g);
+    };
+    for (const cSec of [9, 10, 11]) {
+      pushOfficePanel(TILE, WALL_H, cSec * TILE, WALL_H * 0.5, offMinZ, 0);              // северная стена
+    }
+    pushOfficePanel(offD, WALL_H, offMinX, WALL_H * 0.5, offMidZ, Math.PI * 0.5);        // западная стена (9,1)
+    pushOfficePanel(offD, WALL_H, offMaxX, WALL_H * 0.5, offMidZ, -Math.PI * 0.5);       // восточная стена (11,1)
+    pushOfficePanel(TILE, WALL_H, 10 * TILE, WALL_H * 0.5, offMaxZ, Math.PI);            // южная стена (10,1)
+    pushOfficePanel(TILE, WALL_H, 11 * TILE, WALL_H * 0.5, offMaxZ, Math.PI);            // южная стена (11,1)
+    // Боковые стены тамбура (9, 2) до самой двери — закрывают бетонные бока (8, 2) и (10, 2)!
+    const vestU = vestD / TILE;
+    pushOfficePanel(vestD + 0.04, WALL_H, offMinX, WALL_H * 0.5, vestMidZ, Math.PI * 0.5, vestU);
+    pushOfficePanel(vestD + 0.04, WALL_H, vestMaxX, WALL_H * 0.5, vestMidZ, -Math.PI * 0.5, vestU);
+    // Внутренняя сторона перегородки с дверью (верхняя часть над дверью — только обои без зелёной панели!)
+    pushOfficePanel(sideW, WALL_H, doorTileX - dOpenW * 0.5 - sideW * 0.5, WALL_H * 0.5, vestEndZ, Math.PI, sideW / TILE);
+    pushOfficePanel(sideW, WALL_H, doorTileX + dOpenW * 0.5 + sideW * 0.5, WALL_H * 0.5, vestEndZ, Math.PI, sideW / TILE);
+    pushOfficePanel(dOpenW, WALL_H - dOpenH, doorTileX, dOpenH + (WALL_H - dOpenH) * 0.5, vestEndZ, Math.PI, dOpenW / TILE, dOpenH / WALL_H, 1);
+
+    const officeWallsMesh = new THREE.Mesh(mergeGeoList(wallPanels), officeWallMat);
+    officeWallsMesh.receiveShadow = true;
+    levelGroup.add(officeWallsMesh);
+
+    // Пол: потёртый линолеум поверх коридорной плитки (включая тамбур до двери!)
+    const officeFloor = new THREE.Mesh(new THREE.PlaneGeometry(offW, offD), officeFloorMat);
+    officeFloor.rotation.x = -Math.PI * 0.5;
+    officeFloor.position.set(offMidX, 0.011, offMidZ);
+    officeFloor.receiveShadow = true;
+    const vestFloorGeo = new THREE.PlaneGeometry(vestMaxX - offMinX + 0.04, vestD + 0.14);
+    const vuv = vestFloorGeo.attributes.uv;
+    for (let i = 0; i < vuv.count; i++) {
+      vuv.setXY(i, vuv.getX(i) * (TILE / offW), vuv.getY(i) * ((vestD + 0.14) / offD));
+    }
+    const vestFloor = new THREE.Mesh(vestFloorGeo, officeFloorMat);
+    vestFloor.rotation.x = -Math.PI * 0.5;
+    vestFloor.position.set(doorTileX, 0.011, (offMaxZ + doorTileZ) * 0.5);
+    vestFloor.receiveShadow = true;
+    levelGroup.add(officeFloor, vestFloor);
+
+    // Деревянные плинтусы по всему периметру офиса, включая тамбур и боковины двери
+    const baseParts = [
+      placeGeo(new THREE.BoxGeometry(offW, 0.13, 0.04), offMidX, 0.065, offMinZ + 0.02),
+      placeGeo(new THREE.BoxGeometry(0.04, 0.13, offD), offMinX + 0.02, 0.065, offMidZ),
+      placeGeo(new THREE.BoxGeometry(0.04, 0.13, offD), offMaxX - 0.02, 0.065, offMidZ),
+      placeGeo(new THREE.BoxGeometry(TILE * 2 - 0.025, 0.13, 0.04), 10.5 * TILE, 0.065, offMaxZ - 0.02),
+      placeGeo(new THREE.BoxGeometry(0.06, 0.13, vestD + 0.05), offMinX + 0.03, 0.065, vestMidZ),
+      placeGeo(new THREE.BoxGeometry(0.06, 0.13, vestD + 0.05), vestMaxX - 0.03, 0.065, vestMidZ),
+      placeGeo(new THREE.BoxGeometry(sideW, 0.13, 0.04), doorTileX - dOpenW * 0.5 - sideW * 0.5, 0.065, vestEndZ - 0.02),
+      placeGeo(new THREE.BoxGeometry(sideW, 0.13, 0.04), doorTileX + dOpenW * 0.5 + sideW * 0.5, 0.065, vestEndZ - 0.02),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(baseParts), woodMat));
+
     const officeWallParts = [
       placeGeo(makeWorldBoxGeo(sideW, WALL_H, 0.24, 1.8), doorTileX - dOpenW * 0.5 - sideW * 0.5, WALL_H * 0.5, doorTileZ),
       placeGeo(makeWorldBoxGeo(sideW, WALL_H, 0.24, 1.8), doorTileX + dOpenW * 0.5 + sideW * 0.5, WALL_H * 0.5, doorTileZ),
       placeGeo(makeWorldBoxGeo(dOpenW, WALL_H - dOpenH, 0.24, 1.8), doorTileX, dOpenH + (WALL_H - dOpenH) * 0.5, doorTileZ),
     ];
     levelGroup.add(new THREE.Mesh(mergeGeoList(officeWallParts), wallCleanMat));
-    // Внутренняя отделка перегородки с дверью (со стороны офиса — офисные панели!)
-    const innerL = new THREE.Mesh(new THREE.PlaneGeometry(sideW, WALL_H), officeWallMat);
-    innerL.position.set(doorTileX - dOpenW * 0.5 - sideW * 0.5, WALL_H * 0.5, doorTileZ - 0.125);
-    innerL.rotation.y = Math.PI;
-    levelGroup.add(innerL);
-    const innerR = new THREE.Mesh(new THREE.PlaneGeometry(sideW, WALL_H), officeWallMat);
-    innerR.position.set(doorTileX + dOpenW * 0.5 + sideW * 0.5, WALL_H * 0.5, doorTileZ - 0.125);
-    innerR.rotation.y = Math.PI;
-    levelGroup.add(innerR);
-    const innerTop = new THREE.Mesh(new THREE.PlaneGeometry(dOpenW, WALL_H - dOpenH), officeWallMat);
-    innerTop.position.set(doorTileX, dOpenH + (WALL_H - dOpenH) * 0.5, doorTileZ - 0.125);
-    innerTop.rotation.y = Math.PI;
-    levelGroup.add(innerTop);
 
     // Стальная коробка двери + табличка ДЕЖУРНЫЙ · 104
     const frameParts = [
