@@ -2412,6 +2412,14 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
     const pl = level.panelTarget.panelLight;
     pushCand(pl.pos, pl.color, pl.intensity, pl.distance);
   }
+  if (!forceBlackout && level.officeDeskLight) {
+    const dl = level.officeDeskLight;
+    pushCand(dl.pos, dl.color, dl.intensity, dl.distance);
+  }
+  if (level.elevatorTarget && level.elevatorTarget.cabGlow) {
+    const cg = level.elevatorTarget.cabGlow;
+    pushCand(cg.pos, cg.color, cg.intensity, cg.distance);
+  }
   if (!forceBlackout && level.valves) {
     for (let i = 0; i < level.valves.length; i++) {
       const vl = level.valves[i].light;

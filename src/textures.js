@@ -346,8 +346,8 @@ function _createWallMaterials() {
           hv = 178 + nf * 22 + micro * 4;
           rv = 128 + n * 48 + (peelMask < 0.42 ? 32 : 0);
           if (edgeBand) {
-            cr += 20; cg += 19; cb += 15;
-            hv += 40;
+            cr += 6; cg += 6; cb += 4;
+            hv += 22;
           }
         } else {
           // Тёмный влажный бетон под облезлой краской + микротень сразу под кромкой скола
@@ -643,22 +643,22 @@ function _createWallMaterials() {
     metalness: 0.04,
   });
 
-  // Вторая вариация стены: циклический сдвиг по X (без зеркальной «бабочки» на стыке с wallMat!)
+  // Вторая вариация стены: сдвиг по X + сплошная перекраска нижней панели (убирает повтор скола!)
   const altCanvas = document.createElement('canvas');
   altCanvas.width = altCanvas.height = size;
   const altCtx = altCanvas.getContext('2d');
   const shiftX = Math.round(size * 0.44);
   altCtx.drawImage(albedo, shiftX, 0, size - shiftX, size, 0, 0, size - shiftX, size);
   altCtx.drawImage(albedo, 0, 0, shiftX, size, size - shiftX, 0, shiftX, size);
-  altCtx.fillStyle = 'rgba(34, 40, 34, 0.44)';
+  altCtx.fillStyle = 'rgba(34, 40, 34, 0.92)';
   altCtx.fillRect(0, size * 0.566, size, size * 0.338);
-  drawStains(altCtx, size, size, rand, 22, 26, 28, 24, 0.36, 1.6);
-  drawStains(altCtx, size, size, rand, 14, 64, 36, 18, 0.26, 1.8);
+  drawStains(altCtx, size, size, rand, 24, 24, 26, 22, 0.38, 1.6);
+  drawStains(altCtx, size, size, rand, 16, 62, 34, 17, 0.28, 1.8);
 
   const wallAltMat = new THREE.MeshStandardMaterial({
     map: configureTexture(altCanvas, true, 1, 1),
     normalMap: wallMat.normalMap,
-    normalScale: wallMat.normalScale,
+    normalScale: new THREE.Vector2(0.62, 0.62),
     roughnessMap: wallMat.roughnessMap,
     roughness: 0.94,
     metalness: 0.04,
@@ -3752,7 +3752,7 @@ export function createContactShadowTexture() {
 // Периметральный градиент AO вдоль стыка стена-пол и стена-потолок (v=0 — край стены, v=1 — открытое пространство)
 export function createEdgeAOTexture() {
   return cached('edgeAO', () => {
-    const w = 128;
+    const w = 16;
     const h = 128;
     const canvas = document.createElement('canvas');
     canvas.width = w;

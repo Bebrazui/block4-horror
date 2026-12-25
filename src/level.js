@@ -487,7 +487,7 @@ export function buildLevel(scene, stage = 1) {
   const barrelRedMat = createBarrelMaterial('red');
   const lampHousingMat = createLampHousingMaterial();
   const elevatorMat = createHazardDoorMaterial();
-  const puddleMats = Array.from({ length: 8 }, (_, i) => createPuddleMaterial(i));
+  const puddleMats = Array.from({ length: 3 }, (_, i) => createPuddleMaterial(i));
   const sensorFaceMat = createSensorFaceMaterial();
   const micGrilleMat = createMicGrilleMaterial();
   const notePaperMat = createNotePaperMaterial();
@@ -1206,8 +1206,8 @@ export function buildLevel(scene, stage = 1) {
           pushTr(trimBuckets.foot, cx, 0.12, cz);
         }
 
-        // Провода ТОЛЬКО между реальными клеммными коробками и НЕ сквозь дверные арки или стены офиса!
-        if (!placedArch && !isOfficeDoorTile && !isOfficeTile && (c + r) % 2 === 1 && !isWalkable(c, r - 1)) {
+        // Провода ТОЛЬКО между реальными клеммными коробками и НЕ сквозь арки, стены офиса или трафарет Б-4!
+        if (!placedArch && !isOfficeDoorTile && !isOfficeTile && !hasStencilNorth && (c + r) % 2 === 1 && !isWalkable(c, r - 1)) {
           const zWall = wz - TILE * 0.5;
           const xLeft = wx - 1.15;
           const xRight = wx + 1.15;
@@ -1305,7 +1305,7 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
   makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
   makeInstanced(beamGeo, ceilMat, trimBuckets.beam, false);
-  makeInstanced(ductGeo, metalMat, trimBuckets.duct, false);
+  makeInstanced(ductGeo, darkMetalMat, trimBuckets.duct, false);
   makeInstanced(flangeDuctGeo, darkTrimMat, trimBuckets.flangeDuct, false);
   makeInstanced(grilleGeo, ventGrilleMat, trimBuckets.grille, false);
   makeInstanced(pipeGeo, pipeMat, trimBuckets.pipe, false);
@@ -2065,9 +2065,13 @@ export function buildLevel(scene, stage = 1) {
     const cabStrip = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.016, 0.14), cabStripMat);
     cabStrip.position.set(wallX + 0.95, doorH - 0.032, elevZ);
     elevGroup.add(cabStrip);
-    cabGlowLight = new THREE.PointLight(stage === 1 ? 0xb4b89c : 0x9cb4c2, 1.9, 4.4, 1.55);
-    cabGlowLight.position.set(wallX + 0.95, doorH - 0.22, elevZ);
-    elevGroup.add(cabGlowLight);
+    // Виртуальный источник света внутри кабины (использует общий пул из 3 PointLight — 0 лишнего прохода по экрану!)
+    cabGlowLight = {
+      color: new THREE.Color(stage === 1 ? 0xb4b89c : 0x9cb4c2),
+      intensity: 1.9,
+      distance: 4.4,
+      pos: new THREE.Vector3(wallX + 0.95, doorH - 0.22, elevZ),
+    };
 
     // Внутренний пульт этажей на левой (северной) стене
     const cpX = wallX + 0.56;
@@ -2409,6 +2413,7 @@ export function buildLevel(scene, stage = 1) {
     });
   };
 
+  let officeDeskLight = null;
   if (stage === 1) {
     // Детализированный главный щиток питания на южной стене (11, 9)
     const panelX = 11 * TILE;
@@ -2869,9 +2874,12 @@ export function buildLevel(scene, stage = 1) {
     const deskBulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), lampBulbMat);
     deskBulb.position.set(lX - 0.12, ty + 0.242, lZ + 0.10);
     levelGroup.add(deskBulb);
-    const deskLight = new THREE.PointLight(0xd2aa70, 1.05, 4.2, 2.0);
-    deskLight.position.set(lX - 0.16, ty + 0.21, lZ + 0.16);
-    levelGroup.add(deskLight);
+    officeDeskLight = {
+      color: new THREE.Color(0xd2aa70),
+      intensity: 1.25,
+      distance: 4.6,
+      pos: new THREE.Vector3(lX - 0.16, ty + 0.21, lZ + 0.16),
+    };
 
     // Офисное кресло (5-лучевая крестовина, слегка развёрнуто)
     const chairG = new THREE.Group();
@@ -3070,6 +3078,7 @@ export function buildLevel(scene, stage = 1) {
     interactables,
     lockers,
     officeDoors,
+    officeDeskLight,
     disposableMats: [...Array.from(chippedMatCache.values()), lockerInnerMat, ...officeDisposableMats],
     patrolTiles,
     elevatorTarget,
