@@ -1607,6 +1607,18 @@ export function buildLevel(scene, stage = 1) {
     [10, 9, 1.15],
   ];
   const puddleGeo = new THREE.PlaneGeometry(2.2, 2.2);
+  const drips = [];
+  const dropGeo = new THREE.SphereGeometry(0.013, 6, 5);
+  const dropMat = new THREE.MeshStandardMaterial({ color: 0x7b8c92, roughness: 0.12, metalness: 0.25 });
+  const rippleGeo = new THREE.RingGeometry(0.04, 0.058, 22);
+  const rippleMatBase = new THREE.MeshBasicMaterial({
+    color: 0x7b8a8e,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+  });
+  officeDisposableMats.push(dropMat, rippleMatBase);
+
   puddleCoords.forEach(([c, r, s], i) => {
     const hash = ((c * 37 + r * 73 + stage * 19 + i * 11) % 100) / 100;
     const mat = puddleMats[(i + (stage - 1) * 3) % puddleMats.length];
@@ -1623,6 +1635,34 @@ export function buildLevel(scene, stage = 1) {
     p.rotation.z = hash * Math.PI * 2;
     levelGroup.add(p);
     puddles.push({ x: p.position.x, z: p.position.z, radius: 0.82 * ((sx + sy) * 0.5) });
+
+    // Капающая с потолка вода в 4 лужи (падающая капля + расходящееся кольцо + звук)
+    if (i % 2 === 0 && drips.length < 4) {
+      const dx = p.position.x + (hash - 0.5) * 0.35;
+      const dz = p.position.z + (((hash * 2.3) % 1) - 0.5) * 0.35;
+      const drop = new THREE.Mesh(dropGeo, dropMat);
+      drop.position.set(dx, WALL_H - 0.15, dz);
+      drop.visible = false;
+      const rMat = rippleMatBase.clone();
+      officeDisposableMats.push(rMat);
+      const ripple = new THREE.Mesh(rippleGeo, rMat);
+      ripple.rotation.x = -Math.PI * 0.5;
+      ripple.position.set(dx, 0.016, dz);
+      ripple.visible = false;
+      levelGroup.add(drop, ripple);
+      drips.push({
+        drop,
+        ripple,
+        rMat,
+        pos: new THREE.Vector3(dx, 0.05, dz),
+        timer: 1.0 + i * 0.9,
+        period: 2.8 + hash * 2.8,
+        y: WALL_H - 0.15,
+        vy: 0,
+        falling: false,
+        rippleAge: 99,
+      });
+    }
   });
 
   const addCeilingLamp = (c, r, colorHex, intensity, distance, flicker = false) => {
@@ -1636,29 +1676,33 @@ export function buildLevel(scene, stage = 1) {
     baseBox.position.y = -0.03;
     lampRoot.add(baseBox);
 
+    // Подвесной светильник в отдельной группе — может слегка покачиваться, не сдвигая пятно света на полу
+    const fixtureGroup = new THREE.Group();
+    lampRoot.add(fixtureGroup);
+
     for (const sx of [-0.46, 0.46]) {
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6), darkMetalMat);
       rod.position.set(sx, -0.12, 0);
-      lampRoot.add(rod);
+      fixtureGroup.add(rod);
     }
 
     // Стальной эмалированный корпус-отражатель с текстурой потёртой эмали, копоти и прорезей
     const topCap = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.045, 0.3), lampHousingMat);
     topCap.position.y = -0.22;
-    lampRoot.add(topCap);
+    fixtureGroup.add(topCap);
 
     for (const sz of [-0.155, 0.155]) {
       const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.018), lampHousingMat);
       skirt.position.set(0, -0.26, sz);
       skirt.rotation.x = sz < 0 ? 0.32 : -0.32;
-      lampRoot.add(skirt);
+      fixtureGroup.add(skirt);
     }
 
     // Торцевые патроны
     for (const sx of [-0.62, 0.62]) {
       const endPlate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.28), darkMetalMat);
       endPlate.position.set(sx, -0.265, 0);
-      lampRoot.add(endPlate);
+      fixtureGroup.add(endPlate);
     }
 
     // Две люминесцентные трубки на кастомном GLSL-шейдере (выгоревшие электроды, пыль, разряд!)
@@ -1667,25 +1711,25 @@ export function buildLevel(scene, stage = 1) {
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.18, 12), bulbMat);
       tube.rotation.z = Math.PI * 0.5;
       tube.position.set(0, -0.275, sz);
-      lampRoot.add(tube);
+      fixtureGroup.add(tube);
     }
 
     // Защитная проволочная клетка/решётка вокруг ламп
     for (let i = -2; i <= 2; i++) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.31), darkMetalMat);
       bar.position.set(i * 0.26, -0.322, 0);
-      lampRoot.add(bar);
+      fixtureGroup.add(bar);
     }
     for (const sz of [-0.11, 0.11]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.01, 0.01), darkMetalMat);
       rail.position.set(0, -0.322, sz);
-      lampRoot.add(rail);
+      fixtureGroup.add(rail);
     }
 
     // Подводящий кабель к потолку
     const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.22, 6), rubberMat);
     wire.position.set(-0.18, -0.11, 0.05);
-    lampRoot.add(wire);
+    fixtureGroup.add(wire);
 
     // Мягкий ореол свечения (приглушённый, чтобы не забеливал стены)
     const haloMat = new THREE.SpriteMaterial({
@@ -1741,6 +1785,8 @@ export function buildLevel(scene, stage = 1) {
     lamps.push({
       pos: new THREE.Vector3(wx, WALL_H - 0.52, wz),
       light,
+      fixtureGroup,
+      sway: flicker && ((c + r) % 3 === 1),
       bulbMat,
       haloMat,
       coneMat,
@@ -2022,7 +2068,13 @@ export function buildLevel(scene, stage = 1) {
     ledBezel.position.set(ledX, ledY, 0.09);
     g.add(ledBezel);
 
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0x4f7848 });
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: 0x4f7848,
+      emissive: 0x3b6334,
+      emissiveIntensity: 0.9,
+      roughness: 0.35,
+    });
+    officeDisposableMats.push(ledMat);
     const led = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 8), ledMat);
     led.scale.set(1, 1, 0.65);
     led.position.set(ledX, ledY, 0.096);
@@ -2146,7 +2198,13 @@ export function buildLevel(scene, stage = 1) {
     elevGroup.add(railRight);
 
     // Светящийся плафон и тёплая/холодная подсветка внутри кабины
-    cabStripMat = new THREE.MeshBasicMaterial({ color: stage === 1 ? 0x9fa892 : 0x8ea0aa });
+    cabStripMat = new THREE.MeshStandardMaterial({
+      color: stage === 1 ? 0x9fa892 : 0x8ea0aa,
+      emissive: stage === 1 ? 0x8d967f : 0x7a8e98,
+      emissiveIntensity: 0.95,
+      roughness: 0.4,
+    });
+    officeDisposableMats.push(cabStripMat);
     const cabStrip = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.016, 0.14), cabStripMat);
     cabStrip.position.set(wallX + 0.95, doorH - 0.032, elevZ);
     elevGroup.add(cabStrip);
@@ -2356,7 +2414,13 @@ export function buildLevel(scene, stage = 1) {
     placeGeo(new THREE.BoxGeometry(0.02, 0.12, 0.016), indX - 0.05, indY, elevZ + 0.11),
   ];
   elevGroup.add(new THREE.Mesh(mergeGeoList(indParts), darkMetalMat));
-  const elevIndicatorMat = new THREE.MeshBasicMaterial({ color: 0x8f2d2a });
+  const elevIndicatorMat = new THREE.MeshStandardMaterial({
+    color: 0x8f2d2a,
+    emissive: 0x7c2220,
+    emissiveIntensity: 1.0,
+    roughness: 0.35,
+  });
+  officeDisposableMats.push(elevIndicatorMat);
   const elevIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.11, 0.42), elevIndicatorMat);
   elevIndicator.position.set(indX - 0.042, indY, elevZ);
   elevGroup.add(elevIndicator);
@@ -2453,25 +2517,31 @@ export function buildLevel(scene, stage = 1) {
     });
   };
 
-  const createBatteryPickup = (c, r, id, rotY = 0, oxOff = 0, ozOff = 0) => {
+  const createBatteryPickup = (c, r, id, rotY = 0, oxOff = 0, ozOff = 0, surfaceY = null) => {
     const wx = c * TILE + oxOff;
     const wz = r * TILE + ozOff;
-    const table = createSmallTable(wx, wz, propMats, rotY, 0.72, 0.68, 0.48);
-    levelGroup.add(table.group);
-    addContactShadow(wx, wz, 1.02, 0.78);
-    physicsSpecs.push({ kind: 'table', mesh: table.group, w: 0.68, h: 0.72, d: 0.48, material: 'metal' });
-    colliders.push({ minX: wx - 0.34, maxX: wx + 0.34, minZ: wz - 0.24, maxZ: wz + 0.24 });
+    let topY = surfaceY;
+    if (topY === null) {
+      const table = createSmallTable(wx, wz, propMats, rotY, 0.72, 0.68, 0.48);
+      levelGroup.add(table.group);
+      addContactShadow(wx, wz, 1.02, 0.78);
+      physicsSpecs.push({ kind: 'table', mesh: table.group, w: 0.68, h: 0.72, d: 0.48, material: 'metal' });
+      colliders.push({ minX: wx - 0.34, maxX: wx + 0.34, minZ: wz - 0.24, maxZ: wz + 0.24 });
+      topY = table.topY;
+    }
 
     const bat = createDetailedBattery(propMats);
     bat.group.rotation.order = 'YXZ';
     bat.group.rotation.z = Math.PI * 0.5;
     bat.group.rotation.y = 0.42;
-    bat.group.position.set(wx - 0.04, table.topY + 0.045, wz + 0.02);
+    bat.group.position.set(wx - 0.04, topY + 0.045, wz + 0.02);
     levelGroup.add(bat.group);
 
-    const scrapCap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 12), darkMetalMat);
-    scrapCap.position.set(wx + 0.16, table.topY + 0.011, wz - 0.08);
-    levelGroup.add(scrapCap);
+    if (surfaceY === null) {
+      const scrapCap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 12), darkMetalMat);
+      scrapCap.position.set(wx + 0.16, topY + 0.011, wz - 0.08);
+      levelGroup.add(scrapCap);
+    }
 
     interactables.push({
       type: 'battery',
@@ -2479,7 +2549,7 @@ export function buildLevel(scene, stage = 1) {
       label: 'Батарейка для фонаря',
       group: bat.group,
       halo: null,
-      hitPos: new THREE.Vector3(wx, table.topY + 0.08, wz),
+      hitPos: new THREE.Vector3(wx, topY + 0.08, wz),
       radius: 0.85,
       collected: false,
     });
@@ -2572,22 +2642,26 @@ export function buildLevel(scene, stage = 1) {
     };
     interactables.push(panelTarget);
 
-    const createFusePickup = (c, r, id, rotY = 0, oxOff = 0, ozOff = 0) => {
+    const createFusePickup = (c, r, id, rotY = 0, oxOff = 0, ozOff = 0, surfaceY = null) => {
       const wx = c * TILE + oxOff;
       const wz = r * TILE + ozOff;
-      const table = createSmallTable(wx, wz, propMats, rotY, 0.82, 0.84, 0.56);
-      levelGroup.add(table.group);
-      addContactShadow(wx, wz, 1.24, 0.92);
-      physicsSpecs.push({ kind: 'table', mesh: table.group, w: 0.84, h: 0.82, d: 0.56, material: 'metal' });
-      colliders.push({ minX: wx - 0.42, maxX: wx + 0.42, minZ: wz - 0.28, maxZ: wz + 0.28 });
+      let topY = surfaceY;
+      if (topY === null) {
+        const table = createSmallTable(wx, wz, propMats, rotY, 0.82, 0.84, 0.56);
+        levelGroup.add(table.group);
+        addContactShadow(wx, wz, 1.24, 0.92);
+        physicsSpecs.push({ kind: 'table', mesh: table.group, w: 0.84, h: 0.82, d: 0.56, material: 'metal' });
+        colliders.push({ minX: wx - 0.42, maxX: wx + 0.42, minZ: wz - 0.28, maxZ: wz + 0.28 });
+        topY = table.topY;
+      }
 
       const pad = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 0.28), rubberMat);
-      pad.position.set(wx, table.topY + 0.006, wz);
+      pad.position.set(wx, topY + 0.006, wz);
       pad.rotation.y = rotY;
       levelGroup.add(pad);
 
       const fuse = createDetailedFuse(propMats);
-      fuse.group.position.set(wx, table.topY + 0.068, wz);
+      fuse.group.position.set(wx, topY + 0.068, wz);
       fuse.group.rotation.y = rotY + 0.08;
       levelGroup.add(fuse.group);
 
@@ -2597,22 +2671,23 @@ export function buildLevel(scene, stage = 1) {
         label: 'Предохранитель для щитка',
         group: fuse.group,
         halo: null,
-        hitPos: new THREE.Vector3(wx, table.topY + 0.09, wz),
+        hitPos: new THREE.Vector3(wx, topY + 0.09, wz),
         radius: 0.9,
         collected: false,
       });
     };
 
-    // ВСЕ столики прижаты к стенам — ни один не стоит поперёк прохода!
-    createFusePickup(11, 1, 'f1', 0, 0, -1.18);
+    // Разнообразные места спавна: не каждый предмет стоит на одинаковом шаблонном столике!
+    // f1 лежит прямо на металлической картотеке в Офисе 104, b1 — на деревянном ящике (7, 1)
+    createFusePickup(9, 1, 'f1', Math.PI * 0.5, -1.44, -0.45, 1.45);
     createFusePickup(1, 9, 'f2', Math.PI, 0, 1.18);
     createFusePickup(6, 5, 'f3', 0, 0, -1.18);
 
-    createBatteryPickup(6, 1, 'b1', 0, 0, -1.18);
+    createBatteryPickup(7, 1, 'b1', 0, 1.2, -1.1, 0.85);
     createBatteryPickup(1, 5, 'b2', Math.PI * 0.5, -1.18, 0);
 
-    // 2 сюжетные записки в Главе 1 (лежат на тех же пристеночных столиках)
-    createNotePickup(11, 1, 'n1', true, 0, 0, -1.18);
+    // 2 сюжетные записки в Главе 1
+    createNotePickup(11, 1, 'n1', false, 0, 0, -1.18);
     createNotePickup(1, 9, 'n2', true, Math.PI, 0, 1.18);
 
     // Особая комната на 1-м этаже: Офис дежурного 104 (тайлы 9..11, 1) с отдельной отделкой, реквизитом и закрывающейся дверью
@@ -3348,6 +3423,7 @@ export function buildLevel(scene, stage = 1) {
     wallBoxes,
     physicsSpecs,
     puddles,
+    drips,
     lamps,
     sensors,
     interactables,

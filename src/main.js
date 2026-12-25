@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { buildLevel, isWalkable, worldToTile } from './level.js';
+import { buildLevel, isWalkable, worldToTile, TILE } from './level.js';
 import { HorrorAudio } from './audio.js';
 import { StalkerEntity } from './entity.js';
 import {
@@ -654,6 +654,7 @@ function triggerNearbySensor(pos, range = 6.5, loudness = 1.9) {
       s.alertTimer = 3.2;
       s.cooldown = 5.5;
       s.ledMat.color.setHex(0xc4322b);
+      if (s.ledMat.emissive) s.ledMat.emissive.setHex(0xa8221b);
       audio.playSensorBeep(s.pos);
       entity.hearNoise(s.pos, loudness, 'sensor', game.pos);
     }
@@ -1128,7 +1129,9 @@ function deleteSave(slotId) {
 }
 
 function openElevatorImmediate() {
-  level.elevIndicatorMat.color.setHex(game.stage === 1 ? 0x6f8a68 : 0x8e989c);
+  const indHex = game.stage === 1 ? 0x6f8a68 : 0x8e989c;
+  level.elevIndicatorMat.color.setHex(indHex);
+  if (level.elevIndicatorMat.emissive) level.elevIndicatorMat.emissive.setHex(indHex);
   const col = game.stage === 1 ? 0x6f8a68 : 0x9ca8ad;
   level.elevatorLamp.baseColor.setHex(col);
   level.elevatorLamp.light.color.setHex(col);
@@ -1782,8 +1785,16 @@ function performInteract() {
       item.ledMat.color.setHex(0x4b7444);
       item.ledMat.emissive.setHex(0x3b6334);
       audio.playInstallFuse(1);
-      // Громкий щелчок реле — привлекает «Эхо», поэтому дверь 104 реально спасает
-      entity.hearNoise(item.hitPos, 2.0, 'echo', game.pos);
+      // Громкий щелчок реле — заскриптованный подход «Эхо» к стеклу двери Офиса 104 по открытому коридору (11,3) -> (9,3)!
+      if (entity) {
+        if (entity.mode === 'dormant') {
+          entity.pos.set(11 * TILE, 0, 3 * TILE);
+          entity.root.position.set(entity.pos.x, 0, entity.pos.z);
+          entity.root.visible = true;
+        }
+        entity.wakeUp(new THREE.Vector3(9 * TILE, 0, 3 * TILE), null, 15, 'echo');
+      }
+      audio.playEchoFootstep(new THREE.Vector3(10 * TILE, 0, 3 * TILE));
       saveGame('autosave', true);
     }
     return;
@@ -1851,6 +1862,7 @@ function performInteract() {
       const turnedCount = level.valves.filter((v) => v.turned).length;
       if (turnedCount >= 2) {
         level.elevIndicatorMat.color.setHex(0x8e989c);
+        if (level.elevIndicatorMat.emissive) level.elevIndicatorMat.emissive.setHex(0x768288);
         level.elevatorLamp.baseColor.setHex(0x9ca8ad);
         level.elevatorLamp.light.color.setHex(0x9ca8ad);
         if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(0x9ca8ad);
@@ -1886,6 +1898,7 @@ function performInteract() {
       if (item.installed >= 3) {
         item.panelLight.color.setHex(0x6f8a68);
         level.elevIndicatorMat.color.setHex(0x6f8a68);
+        if (level.elevIndicatorMat.emissive) level.elevIndicatorMat.emissive.setHex(0x526f4c);
         level.elevatorLamp.baseColor.setHex(0x6f8a68);
         level.elevatorLamp.light.color.setHex(0x6f8a68);
         if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(0x6f8a68);
@@ -2384,6 +2397,10 @@ let lastTime = performance.now();
 
 function updateLamps(time, anomalyPos = null, forceBlackout = false) {
   for (const lamp of level.lamps) {
+    if (lamp.sway && lamp.fixtureGroup) {
+      lamp.fixtureGroup.rotation.z = Math.sin(time * 0.95 + lamp.phase) * 0.035;
+      lamp.fixtureGroup.rotation.x = Math.cos(time * 0.65 + lamp.phase * 1.3) * 0.016;
+    }
     const u = lamp.bulbMat.uniforms;
     if (u) u.uTime.value = time;
 
@@ -2993,7 +3010,51 @@ function animate(now) {
         if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
         if (s.alertTimer > 0) {
           s.alertTimer = Math.max(0, s.alertTimer - dt);
-          if (s.alertTimer === 0) s.ledMat.color.setHex(0x4f7848);
+          if (s.alertTimer === 0) {
+            s.ledMat.color.setHex(0x4f7848);
+            if (s.ledMat.emissive) s.ledMat.emissive.setHex(0x3b6334);
+          }
+        }
+      }
+    }
+
+    // Живая капель с потолка в лужи: падение капли + расходящееся кольцо + пространственный звук
+    if (level.drips) {
+      for (let i = 0; i < level.drips.length; i++) {
+        const dr = level.drips[i];
+        if (!dr.falling) {
+          dr.timer -= dt;
+          if (dr.timer <= 0) {
+            dr.falling = true;
+            dr.y = 3.2;
+            dr.vy = 0;
+            dr.drop.position.y = dr.y;
+            dr.drop.visible = true;
+          }
+        } else {
+          dr.vy += 9.2 * dt;
+          dr.y -= dr.vy * dt;
+          dr.drop.position.y = dr.y;
+          if (dr.y <= 0.02) {
+            dr.falling = false;
+            dr.drop.visible = false;
+            dr.timer = dr.period * (0.78 + Math.random() * 0.44);
+            dr.rippleAge = 0;
+            dr.ripple.visible = true;
+            dr.ripple.scale.set(0.6, 0.6, 1);
+            dr.rMat.opacity = 0.28;
+            if (Math.hypot(dr.pos.x - game.pos.x, dr.pos.z - game.pos.z) < 13) {
+              audio.playWaterDrip(dr.pos);
+            }
+          }
+        }
+        if (dr.rippleAge < 0.72) {
+          dr.rippleAge += dt;
+          const tR = dr.rippleAge / 0.72;
+          const sc = 0.6 + tR * 4.4;
+          dr.ripple.scale.set(sc, sc, 1);
+          dr.rMat.opacity = (1 - tR) * 0.26;
+          if (dr.rippleAge >= 0.72) dr.ripple.visible = false;
         }
       }
     }

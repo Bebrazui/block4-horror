@@ -1733,6 +1733,25 @@ export class HorrorAudio {
     src.start(t, Math.random() * 2.8, 0.17);
   }
 
+  playWaterDrip(worldPos) {
+    if (!this.initialized || !worldPos) return;
+    const t = this.ctx.currentTime;
+    const out = this._connectOccludedPanner(worldPos, 1.2, 16);
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    const base = 740 + Math.random() * 640;
+    osc.frequency.setValueAtTime(base, t);
+    osc.frequency.exponentialRampToValueAtTime(base * 2.25, t + 0.055);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.085, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(t);
+    osc.stop(t + 0.14);
+  }
+
   _triggerAmbientEvent(playerPos) {
     if (!this.initialized || !playerPos) return;
     const t = this.ctx.currentTime;
