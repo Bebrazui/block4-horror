@@ -4077,50 +4077,6 @@ export function createEdgeAOTexture() {
   });
 }
 
-// Отдельная полоса AO для пола с запечённой пылью, песком и мелкой крошкой (0 лишних полигонов и draw calls!)
-export function createEdgeAOFloorTexture() {
-  return cached('edgeAOFloor', () => {
-    const w = 128;
-    const h = 128;
-    const rand = mulberry32(4179);
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    const img = ctx.createImageData(w, h);
-    for (let y = 0; y < h; y++) {
-      const t = 1 - y / (h - 1);
-      const baseAlpha = Math.pow(t, 1.55) * 234;
-      for (let x = 0; x < w; x++) {
-        const wave = 0.86 + 0.28 * Math.sin(x * 0.16) * Math.cos(x * 0.09);
-        const alpha = Math.min(246, Math.round(baseAlpha * wave));
-        const idx = (y * w + x) * 4;
-        img.data[idx] = 7;
-        img.data[idx + 1] = 6;
-        img.data[idx + 2] = 5;
-        img.data[idx + 3] = alpha;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    // Разнородные пыльные вкрапления, песок и крошка штукатурки у стыка со стеной
-    for (let i = 0; i < 190; i++) {
-      const px = rand() * w;
-      const py = h - 3 - Math.pow(rand(), 2.0) * 56;
-      const rx = 0.9 + rand() * 2.8;
-      const ry = rx * (0.55 + rand() * 0.65);
-      const tone = rand() < 0.35 ? 24 + Math.floor(rand() * 20) : 52 + Math.floor(rand() * 42);
-      ctx.fillStyle = `rgba(${tone + 6},${tone + 2},${tone - 4},${(0.45 + rand() * 0.42).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
-  });
-}
-
 // Сырой сколотый бетон с щебнем и микротрещинами (для обломков на полу у разломов углов)
 export function createBrokenConcreteMaterial() {
   return cached('brokenConcrete', () => {
@@ -4316,8 +4272,8 @@ export function createFloorGrimeTexture() {
       const px = size * 0.5 + Math.cos(ang) * dist;
       const py = size * 0.5 + Math.sin(ang) * dist;
       const s = 1 + gRand() * 2.4;
-      const v = 32 + Math.floor(gRand() * 34);
-      ctx.fillStyle = `rgba(${v + 4},${v},${v - 4},${(0.45 + gRand() * 0.35).toFixed(2)})`;
+      const v = 10 + Math.floor(gRand() * 14);
+      ctx.fillStyle = `rgba(${v + 2},${v},${v - 2},${(0.45 + gRand() * 0.35).toFixed(2)})`;
       ctx.fillRect(px, py, s, s);
     }
     const tex = new THREE.CanvasTexture(canvas);

@@ -18,7 +18,6 @@ import {
   createLightHaloTexture,
   createContactShadowTexture,
   createEdgeAOTexture,
-  createEdgeAOFloorTexture,
   createFloorGrimeTexture,
   createSensorFaceMaterial,
   createMicGrilleMaterial,
@@ -503,19 +502,12 @@ export function buildLevel(scene, stage = 1) {
   const lightHaloTex = createLightHaloTexture();
   const contactShadowTex = createContactShadowTexture();
   const edgeAOTex = createEdgeAOTexture();
-  const edgeAOFloorTex = createEdgeAOFloorTexture();
   const floorGrimeTex = createFloorGrimeTexture();
   const edgeAOMat = new THREE.MeshBasicMaterial({
     map: edgeAOTex,
     transparent: true,
     depthWrite: false,
     opacity: 0.92,
-  });
-  const edgeAOFloorMat = new THREE.MeshBasicMaterial({
-    map: edgeAOFloorTex,
-    transparent: true,
-    depthWrite: false,
-    opacity: 0.94,
   });
   const floorGrimeMat = new THREE.MeshBasicMaterial({
     map: floorGrimeTex,
@@ -1241,21 +1233,30 @@ export function buildLevel(scene, stage = 1) {
             crumbColors.push(new THREE.Color(tone[0] * mul, tone[1] * mul, tone[2] * mul));
           }
         }
-        // Редкие россыпи крошек вдоль стен вне углов (включая редкие мелкие у плинтуса)
-        if ((c * 11 + r * 19 + stage * 5) % 2 === 0 && !isWalkable(c, r - 1)) {
-          const nCrumb = isOfficeTile ? 2 : 3;
+        // Редкие россыпи крошек вдоль всех 4 стен вне углов (честная 3D-геометрия с освещением, 1 draw call!)
+        const wallEdges = [
+          [!isWalkable(c, r - 1), 0, -1],
+          [!isWalkable(c, r + 1), 0, 1],
+          [!isWalkable(c - 1, r), -1, 0],
+          [!isWalkable(c + 1, r), 1, 0],
+        ];
+        for (const [hasW, nx, nz] of wallEdges) {
+          if (!hasW || ((c * 11 + r * 19 + nx * 7 + nz * 13 + stage * 5) % 2 !== 0)) continue;
+          const nCrumb = isOfficeTile ? 2 : 4;
           for (let k = 0; k < nCrumb; k++) {
-            const h1 = (((c * 23 + r * 37 + k * 61) % 97) + 97) % 97 / 97;
-            const h2 = (((c * 47 + r * 13 + k * 31) % 89) + 89) % 89 / 89;
-            const px = wx + (h1 - 0.5) * (TILE * 0.78);
-            const pz = wz - TILE * 0.45 + h2 * 0.34;
-            const bs = 0.34 + h2 * 0.88;
-            const sy = bs * (0.22 + h1 * 0.30);
-            tmpPos.set(px, sy * 0.016, pz);
+            const h1 = (((c * 23 + r * 37 + k * 61 + nx * 17) % 97) + 97) % 97 / 97;
+            const h2 = (((c * 47 + r * 13 + k * 31 + nz * 29) % 89) + 89) % 89 / 89;
+            const along = (h1 - 0.5) * (TILE * 0.80);
+            const away = 0.08 + h2 * 0.36;
+            const px = nx !== 0 ? wx + nx * (TILE * 0.5 - away) : wx + along;
+            const pz = nz !== 0 ? wz + nz * (TILE * 0.5 - away) : wz + along;
+            const bs = 0.38 + h2 * 0.96;
+            const sy = bs * (0.24 + h1 * 0.32);
+            tmpPos.set(px, sy * 0.017, pz);
             tmpEuler.set(h2 * 3.1, h1 * 6.2, h2 * 2.4);
             tmpQuat.setFromEuler(tmpEuler);
             crumbMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(bs, sy, bs * (0.58 + h1 * 0.65))));
-            const tone = k % 2 === 0 ? [0.68, 0.64, 0.56] : [0.42, 0.41, 0.38];
+            const tone = k % 3 === 0 ? [0.68, 0.64, 0.56] : k % 3 === 1 ? [0.42, 0.41, 0.38] : [0.48, 0.33, 0.24];
             const mul = 0.72 + h2 * 0.4;
             crumbColors.push(new THREE.Color(tone[0] * mul, tone[1] * mul, tone[2] * mul));
           }
@@ -1356,7 +1357,7 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(wallGeo, getAOWallMat(wallStencilMat), wallBuckets.stencil, true, wallColorBuckets.stencil);
   makeInstanced(floorGeo, floorMat, floorMatrices, true, floorColors);
   makeInstanced(ceilGeo, ceilMat, ceilMatrices, false, ceilColors);
-  makeInstanced(aoFloorGeo, edgeAOFloorMat, aoFloorMatrices, false);
+  makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
   makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
   makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
   if (crumbMatrices.length > 0) {
