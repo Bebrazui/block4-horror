@@ -301,15 +301,15 @@ renderer.toneMappingExposure = 1.04 * settings.gamma;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-// Холодная дымка вместо почти чёрного (#030303 и слишком тёмный 0x141718 давали ступеньки 8-bit бандинга)
-scene.background = new THREE.Color(0x1c2022);
-scene.fog = new THREE.FogExp2(0x1c2022, 0.078);
+// Туман заметно темнее ближнего освещённого плана — дальний коридор уходит в мглу, а не превращается в серое «окно»
+scene.background = new THREE.Color(0x080a0b);
+scene.fog = new THREE.FogExp2(0x080a0b, 0.068);
 
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 45);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const hemiLight = new THREE.HemisphereLight(0x525d62, 0x262926, 0.48);
+const hemiLight = new THREE.HemisphereLight(0x525d62, 0x262926, 0.56);
 scene.add(hemiLight);
 
 const flashlightTarget = new THREE.Object3D();
@@ -357,7 +357,7 @@ if (!useNativeMobileAA) {
       'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );',
       `vec4 _fx = ApplyFXAA( tDiffuse, resolution.xy, vUv );
       float _ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-      gl_FragColor = vec4(clamp(_fx.rgb + _ign * (1.5 / 255.0), 0.0, 1.0), _fx.a);`
+      gl_FragColor = vec4(clamp(_fx.rgb + _ign * (1.0 / 255.0), 0.0, 1.0), _fx.a);`
     ),
   };
   fxaaPass = new ShaderPass(ditheredFXAA);
@@ -762,16 +762,16 @@ function loadStage(stage, keepElapsed = false) {
   level = buildLevel(scene, stage);
 
   if (stage === 2) {
-    scene.background.setHex(0x182028);
-    scene.fog.color.setHex(0x182028);
-    scene.fog.density = 0.084;
+    scene.background.setHex(0x070a0d);
+    scene.fog.color.setHex(0x070a0d);
+    scene.fog.density = 0.072;
     hemiLight.color.setHex(0x495a66);
     hemiLight.groundColor.setHex(0x20262a);
     beamMat.uniforms.uColor.value.setHex(0xdce8ee);
   } else {
-    scene.background.setHex(0x1c2022);
-    scene.fog.color.setHex(0x1c2022);
-    scene.fog.density = 0.078;
+    scene.background.setHex(0x080a0b);
+    scene.fog.color.setHex(0x080a0b);
+    scene.fog.density = 0.068;
     hemiLight.color.setHex(0x525d62);
     hemiLight.groundColor.setHex(0x262926);
     beamMat.uniforms.uColor.value.setHex(0xf0e3ca);
@@ -1975,7 +1975,7 @@ if (dbgFreeze) {
 if (dbgBright) {
   dbgBright.addEventListener('click', () => {
     game.fullBright = !game.fullBright;
-    hemiLight.intensity = game.fullBright ? 1.85 : 0.48;
+    hemiLight.intensity = game.fullBright ? 1.85 : 0.56;
     scene.environmentIntensity = game.fullBright ? 0.55 : 0.20;
     renderer.toneMappingExposure = game.fullBright ? 1.35 * settings.gamma : 1.04 * settings.gamma * curExposureMult;
     syncDebugPanel();
@@ -2612,7 +2612,7 @@ function updateFlashlight(dt, time) {
     nearGlow.color.lerp(bounceColorTmp, Math.min(1, dt * 6));
   } else {
     bounceTargetTmp.copy(camera.position);
-    nearGlow.intensity += (0.30 - nearGlow.intensity) * Math.min(1, dt * 6);
+    nearGlow.intensity += (0.44 - nearGlow.intensity) * Math.min(1, dt * 6);
     nearGlow.color.lerp(bounceColorCool, Math.min(1, dt * 4));
   }
   nearGlow.position.lerp(bounceTargetTmp, Math.min(1, dt * 10));
