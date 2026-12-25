@@ -1212,28 +1212,30 @@ export function buildLevel(scene, stage = 1) {
           pushTr(trimBuckets.cap, cx, WALL_H - 0.07, cz);
           pushTr(trimBuckets.foot, cx, 0.12, cz);
 
-          // Оптимизированный кластер разнородных крошек прямо в углу (1 общий InstancedMesh из 4-треугольных обломков!)
-          const cCount = 3 + ((c * 13 + r * 7) % 4);
+          // Оптимизированный кластер разнородных крошек в углу (честный линейный цвет под темноту бетона, 4 тр./крошку, 1 draw call!)
+          const cCount = 10 + ((c * 13 + r * 7) % 5);
           for (let k = 0; k < cCount; k++) {
             const h1 = (((c * 31 + r * 17 + k * 43 + sx * 11 + sz * 23) % 97) + 97) % 97 / 97;
             const h2 = (((c * 19 + r * 41 + k * 29 + sx * 7 + sz * 13) % 89) + 89) % 89 / 89;
             const h3 = (((c * 53 + r * 11 + k * 17) % 83) + 83) % 83 / 83;
-            const px = wx + sx * (TILE * 0.44 - h1 * 0.42);
-            const pz = wz + sz * (TILE * 0.44 - h2 * 0.42);
-            const bs = 0.42 + h3 * 1.15;
-            const sy = bs * (0.24 + h1 * 0.36);
+            const spread = Math.pow(h1, 1.35) * 0.68;
+            const spread2 = Math.pow(h2, 1.35) * 0.68;
+            const px = wx + sx * (TILE * 0.43 - spread);
+            const pz = wz + sz * (TILE * 0.43 - spread2);
+            const bs = 0.55 + h3 * 1.15;
+            const sy = bs * (0.28 + h1 * 0.30);
             const szS = bs * (0.62 + h2 * 0.72);
-            tmpPos.set(px, sy * 0.018, pz);
+            tmpPos.set(px, sy * 0.022, pz);
             tmpEuler.set(h1 * 3.1, h2 * 6.2, h3 * 3.1);
             tmpQuat.setFromEuler(tmpEuler);
             crumbMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(bs, sy, szS)));
-            // 3 натуральных оттенка: светлый скол штукатурки, серый бетон, ржаво-бурый обломок
-            const tone = k % 3 === 0 ? [0.78, 0.74, 0.66] : k % 3 === 1 ? [0.46, 0.45, 0.42] : [0.52, 0.36, 0.26];
-            const mul = 0.76 + h1 * 0.38;
+            // Линейные цвета (0.018..0.044 ≈ 36..58/255 sRGB — тон пола и стен, без белого мела!)
+            const tone = k % 3 === 0 ? [0.036, 0.033, 0.027] : k % 3 === 1 ? [0.020, 0.019, 0.017] : [0.040, 0.022, 0.014];
+            const mul = 0.78 + h1 * 0.38;
             crumbColors.push(new THREE.Color(tone[0] * mul, tone[1] * mul, tone[2] * mul));
           }
         }
-        // Редкие россыпи крошек вдоль всех 4 стен вне углов (честная 3D-геометрия с освещением, 1 draw call!)
+        // Россыпи крошек вдоль всех 4 стен (честная 3D-геометрия с освещением, 1 draw call!)
         const wallEdges = [
           [!isWalkable(c, r - 1), 0, -1],
           [!isWalkable(c, r + 1), 0, 1],
@@ -1241,23 +1243,24 @@ export function buildLevel(scene, stage = 1) {
           [!isWalkable(c + 1, r), 1, 0],
         ];
         for (const [hasW, nx, nz] of wallEdges) {
-          if (!hasW || ((c * 11 + r * 19 + nx * 7 + nz * 13 + stage * 5) % 2 !== 0)) continue;
-          const nCrumb = isOfficeTile ? 2 : 4;
+          if (!hasW) continue;
+          const nCrumb = isOfficeTile ? 3 : 6 + ((c * 7 + r * 11 + nx * 3 + nz * 5) % 3);
           for (let k = 0; k < nCrumb; k++) {
             const h1 = (((c * 23 + r * 37 + k * 61 + nx * 17) % 97) + 97) % 97 / 97;
             const h2 = (((c * 47 + r * 13 + k * 31 + nz * 29) % 89) + 89) % 89 / 89;
-            const along = (h1 - 0.5) * (TILE * 0.80);
-            const away = 0.08 + h2 * 0.36;
+            const h3 = (((c * 13 + r * 59 + k * 19 + nx * 7) % 83) + 83) % 83 / 83;
+            const along = (h1 - 0.5) * (TILE * 0.84);
+            const away = 0.11 + Math.pow(h2, 1.3) * 0.48;
             const px = nx !== 0 ? wx + nx * (TILE * 0.5 - away) : wx + along;
             const pz = nz !== 0 ? wz + nz * (TILE * 0.5 - away) : wz + along;
-            const bs = 0.38 + h2 * 0.96;
-            const sy = bs * (0.24 + h1 * 0.32);
-            tmpPos.set(px, sy * 0.017, pz);
-            tmpEuler.set(h2 * 3.1, h1 * 6.2, h2 * 2.4);
+            const bs = 0.50 + h3 * 1.05;
+            const sy = bs * (0.26 + h1 * 0.28);
+            tmpPos.set(px, sy * 0.020, pz);
+            tmpEuler.set(h2 * 3.1, h1 * 6.2, h3 * 2.4);
             tmpQuat.setFromEuler(tmpEuler);
             crumbMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(bs, sy, bs * (0.58 + h1 * 0.65))));
-            const tone = k % 3 === 0 ? [0.68, 0.64, 0.56] : k % 3 === 1 ? [0.42, 0.41, 0.38] : [0.48, 0.33, 0.24];
-            const mul = 0.72 + h2 * 0.4;
+            const tone = k % 3 === 0 ? [0.032, 0.030, 0.024] : k % 3 === 1 ? [0.018, 0.017, 0.015] : [0.036, 0.020, 0.013];
+            const mul = 0.78 + h2 * 0.36;
             crumbColors.push(new THREE.Color(tone[0] * mul, tone[1] * mul, tone[2] * mul));
           }
         }
@@ -1361,8 +1364,8 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
   makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
   if (crumbMatrices.length > 0) {
-    const crumbGeo = new THREE.TetrahedronGeometry(0.036, 0); // 4 треугольника на крошку!
-    const crumbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.04, envMapIntensity: 0.1 });
+    const crumbGeo = new THREE.TetrahedronGeometry(0.048, 0); // 4 треугольника на крошку!
+    const crumbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.04, envMapIntensity: 0.05 });
     makeInstanced(crumbGeo, crumbMat, crumbMatrices, false, crumbColors);
     officeDisposableMats.push(crumbMat);
   }
