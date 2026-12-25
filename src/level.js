@@ -508,21 +508,26 @@ export function buildLevel(scene, stage = 1) {
   const floorGrimeTex = createFloorGrimeTexture();
   const edgeAOMat = new THREE.MeshBasicMaterial({
     map: edgeAOTex,
+    color: 0x000000,
     transparent: true,
     depthWrite: false,
-    opacity: 0.92,
+    opacity: 0.68,
+    fog: false,
   });
   const floorGrimeMat = new THREE.MeshBasicMaterial({
     map: floorGrimeTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.72,
+    opacity: 0.62,
+    fog: false,
   });
   const contactShadowMat = new THREE.MeshBasicMaterial({
     map: contactShadowTex,
+    color: 0x000000,
     transparent: true,
     depthWrite: false,
-    opacity: 0.92,
+    opacity: 0.80,
+    fog: false,
   });
 
   const addContactShadow = (wx, wz, sx, sz) => {
