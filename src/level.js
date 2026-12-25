@@ -3056,16 +3056,18 @@ export function buildLevel(scene, stage = 1) {
     boardFace.position.set(deskX + 0.06, 1.66, offMinZ + 0.052);
     levelGroup.add(boardFace);
 
-    // Покосившиеся настенные часы слева от доски (стрелки застыли на 03:47)
-    const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.045, 22), darkTrimMat);
-    clockRim.rotation.x = Math.PI * 0.5;
-    clockRim.rotation.z = -0.14;
-    clockRim.position.set(deskX - 0.92, 1.92, offMinZ + 0.025);
-    levelGroup.add(clockRim);
-    const clockFace = new THREE.Mesh(new THREE.CircleGeometry(0.16, 22), clockFaceMat);
-    clockFace.rotation.z = -0.14;
-    clockFace.position.set(deskX - 0.92, 1.92, offMinZ + 0.052);
-    levelGroup.add(clockFace);
+    // Покосившиеся настенные часы слева от доски (стрелки застыли на 03:47, общий pivot без пересечения обода!)
+    const clockGroup = new THREE.Group();
+    clockGroup.position.set(deskX - 0.92, 1.92, offMinZ + 0.025);
+    clockGroup.rotation.z = -0.14;
+    const clockBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.044, 32), darkTrimMat);
+    clockBody.rotation.x = Math.PI * 0.5;
+    const clockBezel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 8, 32), darkMetalMat);
+    clockBezel.position.z = 0.022;
+    const clockFace = new THREE.Mesh(new THREE.CircleGeometry(0.162, 32), clockFaceMat);
+    clockFace.position.z = 0.025;
+    clockGroup.add(clockBody, clockBezel, clockFace);
+    levelGroup.add(clockGroup);
 
     // Бардак на полу офиса: разбросанные листы, упавшие папки и пятна грязи (слиты по материалу — минимум draw calls)
     const litterPapers = [
