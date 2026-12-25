@@ -765,6 +765,7 @@ function loadStage(stage, keepElapsed = false) {
   game.stamina = 1.0;
   game.fusesCarried = 0;
   game.fusesInstalled = 0;
+  game.officeUnlocked = false;
   game.crouching = false;
   game.wasCrouching = false;
   game.crouchVel = 0;
@@ -1083,6 +1084,7 @@ function buildSaveSnapshot() {
     turnedValves,
     openedLockers,
     openedOfficeDoors,
+    officeUnlocked: Boolean(game.officeUnlocked),
     panelInstalled,
     savedAt: Date.now(),
     summary,
@@ -1229,6 +1231,13 @@ function loadSave(slotId) {
         od.pivot.rotation.y = 1.58;
         od.closedCollider.disabled = true;
       }
+    }
+    game.officeUnlocked = Boolean(save.officeUnlocked) || save.stage === 2 || save.panelInstalled > 0;
+    if (level.officeTerminal && game.officeUnlocked) {
+      level.officeTerminal.unlocked = true;
+      level.officeTerminal.screenMesh.material = level.officeTerminal.unlockedMat;
+      level.officeTerminal.ledMat.color.setHex(0x4b7444);
+      level.officeTerminal.ledMat.emissive.setHex(0x3b6334);
     }
 
     if (save.entity && typeof save.entity.x === 'number' && typeof save.entity.z === 'number') {
@@ -1674,12 +1683,14 @@ function getInteractLabel(item) {
   if (item.type === 'note') return 'Взять и прочитать журнал';
   if (item.type === 'locker') return item.open ? 'Закрыть шкаф' : 'Открыть шкаф';
   if (item.type === 'office_door') return item.open ? 'Закрыть дверь' : 'Открыть дверь';
+  if (item.type === 'office_terminal') return item.unlocked ? 'Блокировка щитка снята' : 'Снять блокировку щитка';
   if (item.type === 'locker_hide') return 'Спрятаться';
   if (item.type === 'valve') {
     return item.turned ? 'Давление сброшено' : 'Сбросить давление';
   }
   if (item.type === 'panel') {
     if (item.installed >= 3) return 'Питание подано';
+    if (!game.officeUnlocked) return 'Заблокировано · терминал в офисе 104';
     if (game.fusesCarried > 0) {
       const toInsert = Math.min(3 - item.installed, game.fusesCarried);
       return toInsert > 1
@@ -1741,6 +1752,20 @@ function performInteract() {
     if (item.closedCollider) item.closedCollider.disabled = item.open;
     audio.playLockerDoor(item.open, item.hitPos);
     entity.hearNoise(item.hitPos, item.open ? 0.95 : 0.85, 'echo', game.pos);
+    return;
+  }
+  if (item.type === 'office_terminal') {
+    if (!item.unlocked) {
+      item.unlocked = true;
+      game.officeUnlocked = true;
+      item.screenMesh.material = item.unlockedMat;
+      item.ledMat.color.setHex(0x4b7444);
+      item.ledMat.emissive.setHex(0x3b6334);
+      audio.playInstallFuse(1);
+      // Громкий щелчок реле — привлекает «Эхо», поэтому дверь 104 реально спасает
+      entity.hearNoise(item.hitPos, 2.0, 'echo', game.pos);
+      saveGame('autosave', true);
+    }
     return;
   }
   if (item.type === 'locker') {
@@ -1818,6 +1843,10 @@ function performInteract() {
       saveGame('autosave', true);
     }
   } else if (item.type === 'panel') {
+    if (!game.officeUnlocked) {
+      audio.playFlashlightClick(false);
+      return;
+    }
     if (item.installed < 3 && game.fusesCarried > 0) {
       const countToInsert = Math.min(3 - item.installed, game.fusesCarried);
       for (let k = 0; k < countToInsert; k++) {
@@ -1939,6 +1968,13 @@ if (dbgOpenDoor) {
   dbgOpenDoor.addEventListener('click', () => {
     if (!level) return;
     if (game.stage === 1 && level.panelTarget) {
+      game.officeUnlocked = true;
+      if (level.officeTerminal && !level.officeTerminal.unlocked) {
+        level.officeTerminal.unlocked = true;
+        level.officeTerminal.screenMesh.material = level.officeTerminal.unlockedMat;
+        level.officeTerminal.ledMat.color.setHex(0x4b7444);
+        level.officeTerminal.ledMat.emissive.setHex(0x3b6334);
+      }
       level.panelTarget.installed = 3;
       game.fusesInstalled = 3;
       level.panelTarget.slotMeshes.forEach((m) => {

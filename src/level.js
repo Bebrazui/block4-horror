@@ -1304,7 +1304,7 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
   makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
   makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
-  makeInstanced(beamGeo, ceilMat, trimBuckets.beam, false);
+  makeInstanced(beamGeo, darkMetalMat, trimBuckets.beam, false);
   makeInstanced(ductGeo, darkMetalMat, trimBuckets.duct, false);
   makeInstanced(flangeDuctGeo, darkTrimMat, trimBuckets.flangeDuct, false);
   makeInstanced(grilleGeo, ventGrilleMat, trimBuckets.grille, false);
@@ -1313,8 +1313,8 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(flangeGeo, darkTrimMat, trimBuckets.flange, false);
   makeInstanced(bbNSGeo, darkTrimMat, trimBuckets.bbNS, false);
   makeInstanced(bbEWGeo, darkTrimMat, trimBuckets.bbEW, false);
-  makeInstanced(crownNSGeo, ceilMat, trimBuckets.crownNS, false);
-  makeInstanced(crownEWGeo, ceilMat, trimBuckets.crownEW, false);
+  makeInstanced(crownNSGeo, darkTrimMat, trimBuckets.crownNS, false);
+  makeInstanced(crownEWGeo, darkTrimMat, trimBuckets.crownEW, false);
   makeInstanced(pilasterGeo, wallMat, trimBuckets.pilaster, false);
   makeInstanced(capGeo, darkTrimMat, trimBuckets.cap, false);
   makeInstanced(footGeo, darkTrimMat, trimBuckets.foot, false);
@@ -1323,8 +1323,8 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(archLintelEWGeo, darkTrimMat, trimBuckets.archLintelEW, false);
   makeInstanced(archSillNSGeo, darkMetalMat, trimBuckets.archSillNS, true);
   makeInstanced(archSillEWGeo, darkMetalMat, trimBuckets.archSillEW, true);
-  makeInstanced(bulkheadNSGeo, ceilMat, trimBuckets.bulkheadNS, false);
-  makeInstanced(bulkheadEWGeo, ceilMat, trimBuckets.bulkheadEW, false);
+  makeInstanced(bulkheadNSGeo, wallCleanMat, trimBuckets.bulkheadNS, false);
+  makeInstanced(bulkheadEWGeo, wallCleanMat, trimBuckets.bulkheadEW, false);
   makeInstanced(jboxBodyGeo, darkTrimMat, trimBuckets.jboxBody, false);
   makeInstanced(jboxLidGeo, darkMetalMat, trimBuckets.jboxLid, false);
   makeInstanced(cableBoxBodyGeo, darkMetalMat, trimBuckets.cableBoxBody, false);
@@ -2414,6 +2414,7 @@ export function buildLevel(scene, stage = 1) {
   };
 
   let officeDeskLight = null;
+  let officeTerminal = null;
   if (stage === 1) {
     // Детализированный главный щиток питания на южной стене (11, 9)
     const panelX = 11 * TILE;
@@ -2561,7 +2562,8 @@ export function buildLevel(scene, stage = 1) {
     const officeDoorMat = createOfficeDoorMaterial();
     const noticeBoardMat = createNoticeBoardMaterial();
     const clockFaceMat = createClockFaceMaterial();
-    const monitorScreenMat = createMonitorScreenMaterial();
+    const monitorScreenLockedMat = createMonitorScreenMaterial(false);
+    const monitorScreenUnlockedMat = createMonitorScreenMaterial(true);
 
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2f23, roughness: 0.88, metalness: 0.04 });
     const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x3d4340, roughness: 0.62, metalness: 0.58 });
@@ -2719,8 +2721,18 @@ export function buildLevel(scene, stage = 1) {
     colliders.push({ minX: deskX - 0.78, maxX: deskX + 0.78, minZ: deskZ - 0.36, maxZ: deskZ + 0.36 });
     const ty = officeDesk.topY;
 
-    // Реквизит на столе: ничего не пересекается, всё проработано по геометрии и текстурам
-    levelGroup.add(createNoteMesh(deskX + 0.16, deskZ + 0.11, ty + 0.005, 0.16, notePaperMat));
+    // Реквизит на столе: интерактивная записка дежурного n4 (03:47) + второй лист
+    const deskNoteMesh = createNoteMesh(deskX + 0.16, deskZ + 0.11, ty + 0.005, 0.16, notePaperMat);
+    levelGroup.add(deskNoteMesh);
+    interactables.push({
+      type: 'note',
+      noteId: 'n4',
+      label: 'Запись дежурного 104',
+      group: deskNoteMesh,
+      hitPos: new THREE.Vector3(deskX + 0.16, ty + 0.05, deskZ + 0.11),
+      radius: 1.05,
+      collected: false,
+    });
     levelGroup.add(createNoteMesh(deskX + 0.25, deskZ + 0.20, ty + 0.008, -0.11, notePaperMat));
 
     // Красная картонная папка «ЖУРНАЛ · БЛОК 4» (отдельно слева на ближнем углу, с торчащими листами)
@@ -2761,13 +2773,29 @@ export function buildLevel(scene, stage = 1) {
     monVentParts.push(placeGeo(new THREE.BoxGeometry(0.014, 0.014, 0.014), 0.075, 0.104, 0.125));
     monVentParts.push(placeGeo(new THREE.BoxGeometry(0.014, 0.014, 0.014), 0.052, 0.104, 0.125));
     monGroup.add(new THREE.Mesh(mergeGeoList(monVentParts), darkTrimMat));
-    const monLed = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.008), ledGreenMat);
+    const monLedMat = ledGreenMat.clone();
+    monLedMat.color.setHex(0x8e4c36);
+    monLedMat.emissive.setHex(0x783824);
+    officeDisposableMats.push(monLedMat);
+    const monLed = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.008), monLedMat);
     monLed.position.set(0.145, 0.104, 0.124);
     monGroup.add(monLed);
-    const monScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.228), monitorScreenMat);
+    const monScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.228), monitorScreenLockedMat);
     monScreen.position.set(0, 0.236, 0.092);
     monGroup.add(monScreen);
     levelGroup.add(monGroup);
+    officeTerminal = {
+      type: 'office_terminal',
+      id: 'term104',
+      screenMesh: monScreen,
+      lockedMat: monitorScreenLockedMat,
+      unlockedMat: monitorScreenUnlockedMat,
+      ledMat: monLedMat,
+      unlocked: false,
+      hitPos: new THREE.Vector3(monX, ty + 0.23, monZ + 0.14),
+      radius: 1.25,
+    };
+    interactables.push(officeTerminal);
 
     // Клавиатура строго перед монитором с текстурой отдельных клавиш и нормальным наклоном
     const kb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.024, 0.155), [plasticMat, plasticMat, keyboardMat, plasticMat, plasticMat, plasticMat]);
@@ -2914,14 +2942,36 @@ export function buildLevel(scene, stage = 1) {
     boardFace.position.set(deskX + 0.06, 1.66, offMinZ + 0.052);
     levelGroup.add(boardFace);
 
-    // Настенные часы слева от доски (стрелки застыли на 03:47)
+    // Покосившиеся настенные часы слева от доски (стрелки застыли на 03:47)
     const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.045, 22), darkTrimMat);
     clockRim.rotation.x = Math.PI * 0.5;
+    clockRim.rotation.z = -0.14;
     clockRim.position.set(deskX - 0.92, 1.92, offMinZ + 0.025);
     levelGroup.add(clockRim);
     const clockFace = new THREE.Mesh(new THREE.CircleGeometry(0.16, 22), clockFaceMat);
+    clockFace.rotation.z = -0.14;
     clockFace.position.set(deskX - 0.92, 1.92, offMinZ + 0.052);
     levelGroup.add(clockFace);
+
+    // Бардак на полу офиса: разбросанные листы, упавшие папки и пятна грязи (слиты по материалу — минимум draw calls)
+    const litterPapers = [
+      placeGeo(new THREE.BoxGeometry(0.21, 0.006, 0.28), deskX - 0.95, 0.016, deskZ + 0.95),
+      placeGeo(new THREE.BoxGeometry(0.20, 0.006, 0.26), deskX + 0.85, 0.016, deskZ + 0.55),
+      placeGeo(new THREE.BoxGeometry(0.19, 0.006, 0.25), 9 * TILE - 0.65, 0.016, 1 * TILE + 0.18),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(litterPapers), paperEdgeMat));
+    const fallenFolders = [
+      placeGeo(new THREE.BoxGeometry(0.26, 0.042, 0.31), 11 * TILE + 0.72, 0.032, 1 * TILE + 0.68),
+      placeGeo(new THREE.BoxGeometry(0.25, 0.038, 0.30), 11 * TILE + 0.62, 0.032, 1 * TILE + 0.98),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(fallenFolders), folderMatA));
+    for (const [gx, gz, gs] of [[doorTileX, doorTileZ - 2.4, 1.35], [deskX + 0.2, deskZ + 1.15, 1.55], [11 * TILE - 0.1, 1 * TILE + 0.2, 1.25]]) {
+      const og = new THREE.Mesh(new THREE.PlaneGeometry(gs, gs * 0.85), floorGrimeMat);
+      og.rotation.x = -Math.PI * 0.5;
+      og.rotation.z = gx * 0.7;
+      og.position.set(gx, 0.016, gz);
+      levelGroup.add(og);
+    }
 
     // Металлическая картотека у западной стены (9, 1) — 4 ящика с бирками и бумагами в открытом ящике
     const cabX = 9 * TILE - 1.44;
@@ -3079,6 +3129,7 @@ export function buildLevel(scene, stage = 1) {
     lockers,
     officeDoors,
     officeDeskLight,
+    officeTerminal,
     disposableMats: [...Array.from(chippedMatCache.values()), lockerInnerMat, ...officeDisposableMats],
     patrolTiles,
     elevatorTarget,

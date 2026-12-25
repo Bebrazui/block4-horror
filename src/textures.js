@@ -732,13 +732,32 @@ export function createOfficeWallMaterial() {
     hctx.fillRect(0, s * 0.605, s, 10);
 
     // Подтёки от потолка и потёртости у плинтуса
-    const topGrad = actx.createLinearGradient(0, 0, 0, s * 0.22);
-    topGrad.addColorStop(0, 'rgba(18, 17, 14, 0.55)');
+    const topGrad = actx.createLinearGradient(0, 0, 0, s * 0.34);
+    topGrad.addColorStop(0, 'rgba(18, 16, 12, 0.72)');
+    topGrad.addColorStop(0.6, 'rgba(34, 24, 15, 0.28)');
     topGrad.addColorStop(1, 'rgba(18, 17, 14, 0)');
     actx.fillStyle = topGrad;
-    actx.fillRect(0, 0, s, s * 0.22);
-    drawStains(actx, s, s, rand, 32, 34, 30, 22, 0.26, 2.0);
-    drawStains(actx, s, s, rand, 12, 20, 20, 16, 0.32, 1.3);
+    actx.fillRect(0, 0, s, s * 0.34);
+    // Бурые потёки протечки и отслоившиеся пятна на масляной панели
+    for (let i = 0; i < 14; i++) {
+      const dx = rand() * s;
+      const dw = 14 + rand() * 44;
+      const dh = 90 + rand() * 210;
+      const dg = actx.createLinearGradient(0, 0, 0, dh);
+      dg.addColorStop(0, `rgba(40, 26, 14, ${(0.38 + rand() * 0.24).toFixed(2)})`);
+      dg.addColorStop(1, 'rgba(40, 26, 14, 0)');
+      actx.fillStyle = dg;
+      actx.fillRect(dx, 0, dw, dh);
+    }
+    drawStains(actx, s, s, rand, 36, 28, 24, 18, 0.36, 2.0);
+    drawStains(actx, s, s, rand, 18, 56, 34, 16, 0.26, 1.5);
+    drawStains(actx, s, s, rand, 16, 18, 18, 14, 0.42, 1.3);
+    // Грязь и потёртости у самого пола
+    const botGrad = actx.createLinearGradient(0, s * 0.78, 0, s);
+    botGrad.addColorStop(0, 'rgba(14, 13, 10, 0)');
+    botGrad.addColorStop(1, 'rgba(14, 12, 9, 0.62)');
+    actx.fillStyle = botGrad;
+    actx.fillRect(0, s * 0.78, s, s * 0.22);
 
     // Мелкая зернистость штукатурки/бумаги (без «пупырей» под косым светом)
     for (let i = 0; i < 3200; i++) {
@@ -794,16 +813,18 @@ export function createOfficeFloorMaterial() {
         hctx.strokeRect(rx * tile, ry * tile, tile, tile);
       }
     }
-    // Потёртые круги от стула и грязь
-    drawStains(actx, s, s, rand, 30, 26, 23, 18, 0.30, 1.0);
-    for (let i = 0; i < 60; i++) {
-      actx.strokeStyle = `rgba(30,28,24,${(0.08 + rand() * 0.14).toFixed(2)})`;
-      actx.lineWidth = 1;
+    // Потёртые круги от стула, грязь с ботинок, пятна ржавчины и сколы на старом линолеуме
+    drawStains(actx, s, s, rand, 38, 20, 18, 14, 0.44, 1.0);
+    drawStains(actx, s, s, rand, 16, 56, 36, 18, 0.24, 1.2);
+    drawBranchingCracks(actx, hctx, s, s, rand, 2, 0.34);
+    for (let i = 0; i < 110; i++) {
+      actx.strokeStyle = `rgba(24,22,18,${(0.14 + rand() * 0.20).toFixed(2)})`;
+      actx.lineWidth = 1 + rand() * 0.8;
       const sx = rand() * s;
       const sy = rand() * s;
       actx.beginPath();
       actx.moveTo(sx, sy);
-      actx.lineTo(sx + (rand() - 0.5) * 32, sy + (rand() - 0.5) * 24);
+      actx.lineTo(sx + (rand() - 0.5) * 44, sy + (rand() - 0.5) * 30);
       actx.stroke();
     }
     return new THREE.MeshStandardMaterial({
@@ -1012,9 +1033,9 @@ export function createClockFaceMaterial() {
   });
 }
 
-// Потухший пыльный ЭЛТ-экран на столе дежурного
-export function createMonitorScreenMaterial() {
-  return cached('monitorScreen', () => {
+// Потухший пыльный ЭЛТ-экран на столе дежурного (locked / unlocked)
+export function createMonitorScreenMaterial(unlocked = false) {
+  return cached(unlocked ? 'monitorScreen_unlocked' : 'monitorScreen_locked', () => {
     const w = 256;
     const h = 192;
     const c = document.createElement('canvas');
@@ -1022,28 +1043,33 @@ export function createMonitorScreenMaterial() {
     c.height = h;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 16, w * 0.5, h * 0.5, w * 0.65);
-    g.addColorStop(0, '#131915');
+    g.addColorStop(0, unlocked ? '#131d15' : '#191412');
     g.addColorStop(1, '#080b09');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     // Сканлайны
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     for (let y = 0; y < h; y += 3) ctx.fillRect(0, y, w, 1);
-    // Приглушённый выгоревший текст (без неона!)
-    ctx.fillStyle = 'rgba(98, 134, 96, 0.52)';
+    ctx.fillStyle = unlocked ? 'rgba(104, 148, 102, 0.62)' : 'rgba(148, 106, 78, 0.62)';
     ctx.font = 'bold 14px "Courier New", monospace';
-    ctx.fillText('БЛОК 4 · ДЕЖУРН.', 22, 36);
-    ctx.fillText('ПИТАНИЕ: СБОЙ', 22, 64);
-    ctx.fillText('ЛИФТ: БЛОК.', 22, 90);
-    ctx.fillText('СВЯЗЬ: НЕТ', 22, 116);
-    ctx.fillStyle = 'rgba(110, 148, 108, 0.48)';
-    ctx.fillRect(22, 134, 10, 14);
+    ctx.fillText('БЛОК 4 · ОФИС 104', 20, 36);
+    if (unlocked) {
+      ctx.fillText('БЛОКИРОВКА: СНЯТА', 20, 68);
+      ctx.fillText('ЩИТОК ЛИФТА: ГОТОВ', 20, 96);
+      ctx.fillText('СВЯЗЬ: ПОМЕХИ', 20, 124);
+    } else {
+      ctx.fillText('ПИТАНИЕ: БЛОК.', 20, 68);
+      ctx.fillText('ЩИТОК: ОТКЛЮЧЁН', 20, 96);
+      ctx.fillText('[E] СНЯТЬ БЛОК.', 20, 124);
+    }
+    ctx.fillStyle = unlocked ? 'rgba(110, 152, 108, 0.56)' : 'rgba(154, 114, 82, 0.5)';
+    ctx.fillRect(20, 142, 10, 14);
     const monTex = configureTexture(c, true, 1, 1);
     return new THREE.MeshStandardMaterial({
       map: monTex,
-      emissive: new THREE.Color(0x283e28),
+      emissive: new THREE.Color(unlocked ? 0x2a4628 : 0x3b261b),
       emissiveMap: monTex,
-      emissiveIntensity: 0.72,
+      emissiveIntensity: 0.78,
       roughness: 0.25,
       metalness: 0.2,
     });
