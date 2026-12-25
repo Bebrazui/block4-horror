@@ -3018,7 +3018,7 @@ function animate(now) {
       }
     }
 
-    // Живая капель с потолка в лужи: падение капли + расходящееся кольцо + пространственный звук
+    // Живая капель с потолка в лужи: растянутая капля + двойная затухающая рябь + пространственный звук
     if (level.drips) {
       for (let i = 0; i < level.drips.length; i++) {
         const dr = level.drips[i];
@@ -3029,32 +3029,51 @@ function animate(now) {
             dr.y = 3.2;
             dr.vy = 0;
             dr.drop.position.y = dr.y;
+            dr.drop.scale.set(0.8, 1.0, 0.8);
             dr.drop.visible = true;
           }
         } else {
-          dr.vy += 9.2 * dt;
+          dr.vy += 9.4 * dt;
           dr.y -= dr.vy * dt;
           dr.drop.position.y = dr.y;
+          dr.drop.scale.set(0.7, 1.0 + Math.min(2.6, dr.vy * 0.36), 0.7);
           if (dr.y <= 0.02) {
             dr.falling = false;
             dr.drop.visible = false;
             dr.timer = dr.period * (0.78 + Math.random() * 0.44);
             dr.rippleAge = 0;
             dr.ripple.visible = true;
-            dr.ripple.scale.set(0.6, 0.6, 1);
-            dr.rMat.opacity = 0.28;
+            dr.ripple.scale.set(0.28, 0.28, 1);
+            dr.rMat.opacity = 0.0;
+            if (dr.ripple2) {
+              dr.ripple2.visible = false;
+              dr.rMat2.opacity = 0.0;
+            }
             if (Math.hypot(dr.pos.x - game.pos.x, dr.pos.z - game.pos.z) < 13) {
               audio.playWaterDrip(dr.pos);
             }
           }
         }
-        if (dr.rippleAge < 0.72) {
+        if (dr.rippleAge < 1.15) {
           dr.rippleAge += dt;
-          const tR = dr.rippleAge / 0.72;
-          const sc = 0.6 + tR * 4.4;
-          dr.ripple.scale.set(sc, sc, 1);
-          dr.rMat.opacity = (1 - tR) * 0.26;
-          if (dr.rippleAge >= 0.72) dr.ripple.visible = false;
+          const t1 = Math.min(1, dr.rippleAge / 0.92);
+          const e1 = 1 - Math.pow(1 - t1, 2.0);
+          dr.ripple.scale.set(0.25 + e1 * 1.45, 0.25 + e1 * 1.45, 1);
+          dr.rMat.opacity = Math.sin(t1 * Math.PI) * 0.36 * (1 - t1 * 0.45);
+          if (t1 >= 1) dr.ripple.visible = false;
+
+          if (dr.ripple2) {
+            const age2 = dr.rippleAge - 0.18;
+            if (age2 > 0 && age2 < 0.92) {
+              dr.ripple2.visible = true;
+              const t2 = age2 / 0.92;
+              const e2 = 1 - Math.pow(1 - t2, 2.0);
+              dr.ripple2.scale.set(0.22 + e2 * 1.15, 0.22 + e2 * 1.15, 1);
+              dr.rMat2.opacity = Math.sin(t2 * Math.PI) * 0.24 * (1 - t2 * 0.5);
+            } else {
+              dr.ripple2.visible = false;
+            }
+          }
         }
       }
     }

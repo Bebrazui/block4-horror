@@ -19,6 +19,7 @@ import {
   createContactShadowTexture,
   createEdgeAOTexture,
   createFloorGrimeTexture,
+  createWaterRippleTexture,
   createSensorFaceMaterial,
   createMicGrilleMaterial,
   createNotePaperMaterial,
@@ -1613,14 +1614,19 @@ export function buildLevel(scene, stage = 1) {
   ];
   const puddleGeo = new THREE.PlaneGeometry(2.2, 2.2);
   const drips = [];
-  const dropGeo = new THREE.SphereGeometry(0.013, 6, 5);
-  const dropMat = new THREE.MeshStandardMaterial({ color: 0x7b8c92, roughness: 0.12, metalness: 0.25 });
-  const rippleGeo = new THREE.RingGeometry(0.04, 0.058, 22);
-  const rippleMatBase = new THREE.MeshBasicMaterial({
-    color: 0x7b8a8e,
+  const dropGeo = new THREE.SphereGeometry(0.011, 6, 5);
+  const dropMat = new THREE.MeshStandardMaterial({ color: 0x8ea0a6, roughness: 0.08, metalness: 0.35, envMapIntensity: 0.9 });
+  const rippleGeo = new THREE.PlaneGeometry(0.46, 0.46);
+  const rippleTex = createWaterRippleTexture();
+  const rippleMatBase = new THREE.MeshStandardMaterial({
+    map: rippleTex,
     transparent: true,
     opacity: 0.0,
+    roughness: 0.12,
+    metalness: 0.25,
+    envMapIntensity: 0.7,
     depthWrite: false,
+    fog: true,
   });
   officeDisposableMats.push(dropMat, rippleMatBase);
 
@@ -1649,16 +1655,25 @@ export function buildLevel(scene, stage = 1) {
       drop.position.set(dx, WALL_H - 0.15, dz);
       drop.visible = false;
       const rMat = rippleMatBase.clone();
-      officeDisposableMats.push(rMat);
+      const rMat2 = rippleMatBase.clone();
+      officeDisposableMats.push(rMat, rMat2);
       const ripple = new THREE.Mesh(rippleGeo, rMat);
       ripple.rotation.x = -Math.PI * 0.5;
+      ripple.rotation.z = hash * Math.PI * 2;
       ripple.position.set(dx, 0.016, dz);
       ripple.visible = false;
-      levelGroup.add(drop, ripple);
+      const ripple2 = new THREE.Mesh(rippleGeo, rMat2);
+      ripple2.rotation.x = -Math.PI * 0.5;
+      ripple2.rotation.z = hash * Math.PI * 2 + 1.1;
+      ripple2.position.set(dx, 0.017, dz);
+      ripple2.visible = false;
+      levelGroup.add(drop, ripple, ripple2);
       drips.push({
         drop,
         ripple,
+        ripple2,
         rMat,
+        rMat2,
         pos: new THREE.Vector3(dx, 0.05, dz),
         timer: 1.0 + i * 0.9,
         period: 2.8 + hash * 2.8,

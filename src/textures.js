@@ -4281,3 +4281,43 @@ export function createFloorGrimeTexture() {
     return tex;
   });
 }
+
+// Реалистичная текстура расходящейся ряби на воде от капли (мягкий двойной гребень + микронеровность, без «бублика»)
+export function createWaterRippleTexture() {
+  return cached('waterRipple', () => {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const dy = (y / size - 0.5) * 2;
+      for (let x = 0; x < size; x++) {
+        const dx = (x / size - 0.5) * 2;
+        const r = Math.hypot(dx, dy);
+        if (r > 0.98) continue;
+        const ang = Math.atan2(dy, dx);
+        const wob = Math.sin(ang * 3 + 0.7) * 0.02 + Math.cos(ang * 5 - 0.4) * 0.012;
+        const rn = r + wob;
+        // Основной узкий гребень + затухающий внутренний гребень
+        const w1 = Math.exp(-Math.pow((rn - 0.78) / 0.075, 2));
+        const w2 = Math.exp(-Math.pow((rn - 0.52) / 0.085, 2)) * 0.52;
+        const w3 = Math.exp(-Math.pow((rn - 0.29) / 0.09, 2)) * 0.24;
+        const crest = Math.min(1, w1 + w2 + w3);
+        const edgeFade = Math.max(0, Math.min(1, (0.98 - r) / 0.14));
+        const alpha = Math.round(crest * edgeFade * 210);
+        if (alpha < 2) continue;
+        const idx = (y * size + x) * 4;
+        const shade = 148 + Math.round(w1 * 54);
+        img.data[idx] = shade - 10;
+        img.data[idx + 1] = shade;
+        img.data[idx + 2] = shade + 6;
+        img.data[idx + 3] = alpha;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
+}
