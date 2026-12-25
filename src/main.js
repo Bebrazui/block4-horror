@@ -297,19 +297,19 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = settings.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.90 * settings.gamma;
+renderer.toneMappingExposure = 1.04 * settings.gamma;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-// Холодная дымка вместо чистого чёрного (#030303 схлопывался в сплошную черноту на OLED)
-scene.background = new THREE.Color(0x181c1d);
-scene.fog = new THREE.FogExp2(0x181c1d, 0.088);
+// Холодная дымка вместо почти чёрного (#030303 и слишком тёмный 0x141718 давали ступеньки 8-bit бандинга)
+scene.background = new THREE.Color(0x1c2022);
+scene.fog = new THREE.FogExp2(0x1c2022, 0.078);
 
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 45);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const hemiLight = new THREE.HemisphereLight(0x465258, 0x1b1d1b, 0.28);
+const hemiLight = new THREE.HemisphereLight(0x525d62, 0x262926, 0.48);
 scene.add(hemiLight);
 
 const flashlightTarget = new THREE.Object3D();
@@ -350,7 +350,17 @@ if (!useNativeMobileAA) {
   bloomPass.enabled = settings.bloom;
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
-  fxaaPass = new ShaderPass(FXAAShader);
+  // Анти-бандинг дизеринг (±0.75/255 IGN) прямо в существующем FXAA-проходе — убирает ступеньки в тёмном тумане за 0 лишних проходов
+  const ditheredFXAA = {
+    ...FXAAShader,
+    fragmentShader: FXAAShader.fragmentShader.replace(
+      'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );',
+      `vec4 _fx = ApplyFXAA( tDiffuse, resolution.xy, vUv );
+      float _ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+      gl_FragColor = vec4(clamp(_fx.rgb + _ign * (1.5 / 255.0), 0.0, 1.0), _fx.a);`
+    ),
+  };
+  fxaaPass = new ShaderPass(ditheredFXAA);
   updateFxaaRes();
   composer.addPass(fxaaPass);
 }
@@ -751,18 +761,18 @@ function loadStage(stage, keepElapsed = false) {
   level = buildLevel(scene, stage);
 
   if (stage === 2) {
-    scene.background.setHex(0x11181f);
-    scene.fog.color.setHex(0x11181f);
-    scene.fog.density = 0.090;
-    hemiLight.color.setHex(0x3f4e58);
-    hemiLight.groundColor.setHex(0x171c1e);
+    scene.background.setHex(0x182028);
+    scene.fog.color.setHex(0x182028);
+    scene.fog.density = 0.084;
+    hemiLight.color.setHex(0x495a66);
+    hemiLight.groundColor.setHex(0x20262a);
     beamMat.uniforms.uColor.value.setHex(0xdce8ee);
   } else {
-    scene.background.setHex(0x141718);
-    scene.fog.color.setHex(0x141718);
-    scene.fog.density = 0.084;
-    hemiLight.color.setHex(0x465258);
-    hemiLight.groundColor.setHex(0x1b1d1b);
+    scene.background.setHex(0x1c2022);
+    scene.fog.color.setHex(0x1c2022);
+    scene.fog.density = 0.078;
+    hemiLight.color.setHex(0x525d62);
+    hemiLight.groundColor.setHex(0x262926);
     beamMat.uniforms.uColor.value.setHex(0xf0e3ca);
   }
 
@@ -1344,7 +1354,7 @@ function renderSavesPanel() {
 
 function applyGamma(val) {
   settings.gamma = Math.max(0.65, Math.min(1.65, val));
-  renderer.toneMappingExposure = 0.90 * settings.gamma;
+  renderer.toneMappingExposure = 1.04 * settings.gamma;
   syncSettingsUI();
   saveSettings();
 }
@@ -1946,9 +1956,9 @@ if (dbgFreeze) {
 if (dbgBright) {
   dbgBright.addEventListener('click', () => {
     game.fullBright = !game.fullBright;
-    hemiLight.intensity = game.fullBright ? 1.85 : 0.28;
-    scene.environmentIntensity = game.fullBright ? 0.55 : 0.15;
-    renderer.toneMappingExposure = game.fullBright ? 1.35 * settings.gamma : 0.94 * settings.gamma * curExposureMult;
+    hemiLight.intensity = game.fullBright ? 1.85 : 0.48;
+    scene.environmentIntensity = game.fullBright ? 0.55 : 0.20;
+    renderer.toneMappingExposure = game.fullBright ? 1.35 * settings.gamma : 1.04 * settings.gamma * curExposureMult;
     syncDebugPanel();
   });
 }
@@ -2579,7 +2589,7 @@ function updateFlashlight(dt, time) {
     nearGlow.color.lerp(bounceColorTmp, Math.min(1, dt * 6));
   } else {
     bounceTargetTmp.copy(camera.position);
-    nearGlow.intensity += (0.20 - nearGlow.intensity) * Math.min(1, dt * 6);
+    nearGlow.intensity += (0.30 - nearGlow.intensity) * Math.min(1, dt * 6);
     nearGlow.color.lerp(bounceColorCool, Math.min(1, dt * 4));
   }
   nearGlow.position.lerp(bounceTargetTmp, Math.min(1, dt * 10));
@@ -2601,7 +2611,7 @@ function updateFlashlight(dt, time) {
   if (game.fullBright) {
     renderer.toneMappingExposure = 1.35 * settings.gamma;
   } else {
-    renderer.toneMappingExposure = 0.94 * settings.gamma * curExposureMult;
+    renderer.toneMappingExposure = 1.04 * settings.gamma * curExposureMult;
   }
 
   flashLookTmp.copy(flashPosTmp).addScaledVector(flashDirCur, 6);
@@ -3171,12 +3181,12 @@ async function bootstrap() {
   await nextFrame();
   // Собственная индустриальная среда для PBR-отражений (лужи, ржавый металл, эмаль) вместо яркой белой студии RoomEnvironment
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0b0e10);
+  envScene.background = new THREE.Color(0x161b1e);
   const envGeo = new THREE.BoxGeometry(10, 4, 10);
-  const envRoomMat = new THREE.MeshBasicMaterial({ color: 0x161b1c, side: THREE.BackSide });
-  const envStripMat = new THREE.MeshBasicMaterial({ color: 0x9bb0a8 });
-  const envEmergencyMat = new THREE.MeshBasicMaterial({ color: 0x6b2820 });
-  const envFloorMat = new THREE.MeshBasicMaterial({ color: 0x26201a });
+  const envRoomMat = new THREE.MeshBasicMaterial({ color: 0x2a3032, side: THREE.BackSide });
+  const envStripMat = new THREE.MeshBasicMaterial({ color: 0xaabeb6 });
+  const envEmergencyMat = new THREE.MeshBasicMaterial({ color: 0x763026 });
+  const envFloorMat = new THREE.MeshBasicMaterial({ color: 0x3a322a });
   const envRoom = new THREE.Mesh(envGeo, envRoomMat);
   const envFloor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), envFloorMat);
   envFloor.rotation.x = -Math.PI * 0.5;
@@ -3190,7 +3200,7 @@ async function bootstrap() {
   envScene.add(envRoom, envFloor, envStripA, envStripB);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.045).texture;
-  scene.environmentIntensity = 0.15;
+  scene.environmentIntensity = 0.20;
   pmrem.dispose();
   envGeo.dispose();
   envFloor.geometry.dispose();
