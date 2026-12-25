@@ -1049,7 +1049,8 @@ export function buildLevel(scene, stage = 1) {
         const fAO = (1.0 - wallNbr * 0.095) * (0.94 + fHash * 0.10);
         const cAO = (1.0 - wallNbr * 0.11) * (0.93 + fHash * 0.10);
 
-        tmpQuat.setFromEuler(new THREE.Euler(-Math.PI * 0.5, 0, 0));
+        const rot90 = ((c * 17 + r * 29 + stage * 7) % 4) * (Math.PI * 0.5);
+        tmpQuat.setFromEuler(new THREE.Euler(-Math.PI * 0.5, rot90, 0, 'YXZ'));
         tmpPos.set(wx, 0, wz);
         floorMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale));
         floorColors.push(new THREE.Color(fAO * 1.01, fAO, fAO * 0.97));

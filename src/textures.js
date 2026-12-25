@@ -1369,12 +1369,14 @@ function _createFloorMaterial() {
       let cb = 50 + n * 24 + nf * 14 + tileTint * 0.75 + micro * 3;
       let hv = 162 + n * 48 + nf * 32 + micro * 9;
       let rv = 152 + n * 64 - nf * 22;
-      if (wet < 0.36) {
-        const wFactor = (0.36 - wet) / 0.36;
-        cr *= 1 - wFactor * 0.36;
-        cg *= 1 - wFactor * 0.34;
-        cb *= 1 - wFactor * 0.32;
-        rv = 24 + (1 - wFactor) * 95;
+      // Лёгкая потёртость плитки вместо запечённой зеркальной «лужи» на каждом тайле
+      // (настоящие лужи рисуются отдельно уникальными мешами puddleMats)
+      if (wet < 0.42) {
+        const wFactor = (0.42 - wet) / 0.42;
+        cr *= 1 - wFactor * 0.14;
+        cg *= 1 - wFactor * 0.13;
+        cb *= 1 - wFactor * 0.12;
+        rv = Math.max(122, rv - wFactor * 48);
       }
 
       if (isBevel) {
@@ -1426,9 +1428,9 @@ function _createFloorMaterial() {
     hctx.fill();
   }
 
-  drawStains(actx, size, size, rand, 22, 18, 16, 14, 0.36, 0.9);
-  drawStains(actx, size, size, rand, 10, 64, 34, 18, 0.24, 1.0);
-  drawBranchingCracks(actx, hctx, size, size, rand, 4, 0.44);
+  drawStains(actx, size, size, rand, 18, 22, 20, 18, 0.22, 0.9);
+  drawStains(actx, size, size, rand, 6, 48, 34, 24, 0.10, 1.0);
+  drawBranchingCracks(actx, hctx, size, size, rand, 3, 0.36);
 
   const normalCanvas = buildNormalCanvas(height, 3.3);
 
