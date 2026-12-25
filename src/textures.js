@@ -378,14 +378,20 @@ function _createWallMaterials() {
       const grime = 0.42 + 0.58 * Math.min(topAO, botAO);
       cr *= grime; cg *= grime; cb *= grime;
 
-      // Швы бетонных панелей и скошенные фаски
-      const seamDist = Math.min(x % 512, 512 - (x % 512));
-      const hSeamDist = Math.min(y % 512, 512 - (y % 512));
-      if (seamDist < 6 || (v < 0.55 && hSeamDist < 4)) {
-        const k = Math.min(seamDist / 6, hSeamDist / 4);
-        const dark = 0.42 + 0.58 * k;
+      // Швы бетонных панелей, скошенная выкрошенная кромка и полоса сырости вдоль стыка
+      const seamJit = (nf - 0.5) * 4.5;
+      const seamDist = Math.min(x % 512, 512 - (x % 512)) + seamJit;
+      const hSeamDist = Math.min(y % 512, 512 - (y % 512)) + seamJit * 0.6;
+      if (seamDist < 22) {
+        const sk = Math.max(0, seamDist / 22);
+        const sAO = 0.68 + 0.32 * sk;
+        cr *= sAO; cg *= sAO; cb *= sAO * 0.97;
+      }
+      if (seamDist < 6.5 || (v < 0.55 && hSeamDist < 4.5)) {
+        const k = Math.max(0, Math.min(seamDist / 6.5, hSeamDist / 4.5));
+        const dark = 0.34 + 0.66 * k;
         cr *= dark; cg *= dark; cb *= dark;
-        hv *= 0.35 + 0.65 * k;
+        hv *= 0.28 + 0.72 * k;
         rv = 244;
       }
 
@@ -535,6 +541,16 @@ function _createWallMaterials() {
     sg.addColorStop(1, 'rgba(28, 22, 16, 0)');
     actx.fillStyle = sg;
     actx.fillRect(dx, 0, dw, dh);
+  }
+  // Ржавые потёки прямо вдоль вертикальных швов (x=0, 512) сверху до самого отбойника
+  for (const sx of [0, 512]) {
+    const sg = actx.createLinearGradient(sx, 0, sx, size * 0.92);
+    sg.addColorStop(0, 'rgba(58, 30, 14, 0.42)');
+    sg.addColorStop(0.55, 'rgba(42, 24, 14, 0.18)');
+    sg.addColorStop(1, 'rgba(34, 20, 12, 0.28)');
+    actx.fillStyle = sg;
+    actx.fillRect(sx, 0, 14, size * 0.92);
+    if (sx > 0) actx.fillRect(sx - 14, 0, 14, size * 0.92);
   }
   const baseRivetY = Math.round(size * 0.952);
   for (let rx = 44; rx < size; rx += 92) {
@@ -2072,16 +2088,16 @@ function _createRustMetalBase() {
       const pit = sampleFieldBilinear(pitField, 128, fx, fy);
       const idx = (y * size + x) * 4;
 
-      // Приглушённая, редкая патина ржавчины без ярких пятен и без искрящегося шума в темноте
-      const rustRaw = (n + (nf - 0.5) * 0.14) - 0.60;
-      const rust = rustRaw > 0 ? Math.min(1, rustRaw / 0.24) : 0;
+      // Более заметная (но всё ещё спокойная) ржавчина для связи балок и коробов с мокрым потолком
+      const rustRaw = (n + (nf - 0.5) * 0.16) - 0.52;
+      const rust = rustRaw > 0 ? Math.min(1, rustRaw / 0.26) : 0;
       const shallowPit = rust > 0.2 ? Math.max(0, (pit - 0.44) * 1.1) * rust : 0;
 
-      // Тёмная крашеная/оцинкованная сталь + глухой тёмно-бурый окисел
-      const ao = 1.0 - shallowPit * 0.26;
-      const r = (tint[0] * (0.80 + n * 0.28 + nf * 0.08) + rust * 24) * ao;
-      const g = (tint[1] * (0.80 + n * 0.28 + nf * 0.08) + rust * 6) * ao;
-      const b = (tint[2] * (0.80 + n * 0.28 + nf * 0.07) - rust * 8) * ao;
+      // Тёмная крашеная/оцинкованная сталь + тёмно-бурый окисел
+      const ao = 1.0 - shallowPit * 0.28;
+      const r = (tint[0] * (0.78 + n * 0.28 + nf * 0.08) + rust * 34) * ao;
+      const g = (tint[1] * (0.78 + n * 0.28 + nf * 0.08) + rust * 10) * ao;
+      const b = (tint[2] * (0.78 + n * 0.28 + nf * 0.07) - rust * 10) * ao;
 
       // Плавная глубина без высокочастотной «сыпи» (не мерцает пикселями от фонаря!)
       const h = 148 + (nf - 0.5) * 14 - rust * 34 - shallowPit * 22;
@@ -2184,9 +2200,9 @@ function _createWoodMaterial(variant = 0) {
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
-    // Глубокое потемнение к низу (сырость, грязь пола) и лёгкая копоть сверху
-    const botDamp = 0.56 + 0.44 * Math.min(1, (1 - v) / 0.34);
-    const topAO = 0.78 + 0.22 * Math.min(1, v / 0.14);
+    // Глубокое потемнение к низу (сырость, грязь пола) и копоть сверху
+    const botDamp = 0.42 + 0.58 * Math.min(1, (1 - v) / 0.38);
+    const topAO = 0.72 + 0.28 * Math.min(1, v / 0.16);
     const edgeV = Math.min(botDamp, topAO);
 
     for (let x = 0; x < size; x++) {
@@ -2202,8 +2218,8 @@ function _createWoodMaterial(variant = 0) {
       const streak = fbmFine((u * 26) + meta.offsetY, v * 1.1, 2, 8);
 
       const seamDist = Math.min(lx, plankW - lx);
-      const isSeam = seamDist < 2.8;
-      const isBevel = seamDist >= 2.8 && seamDist < 8.5;
+      const isSeam = seamDist < 3.8;
+      const isBevel = seamDist >= 3.8 && seamDist < 11.0;
 
       const idx = (y * size + x) * 4;
       const dirtMul = (0.76 + 0.30 * grime) * edgeV;
@@ -2227,11 +2243,11 @@ function _createWoodMaterial(variant = 0) {
       }
 
       if (isBevel) {
-        const bk = (seamDist - 2.8) / 5.7;
-        r *= 0.68 + 0.32 * bk;
-        g *= 0.68 + 0.32 * bk;
-        b *= 0.68 + 0.32 * bk;
-        h *= 0.64 + 0.36 * bk;
+        const bk = (seamDist - 3.8) / 7.2;
+        r *= 0.46 + 0.54 * bk;
+        g *= 0.46 + 0.54 * bk;
+        b *= 0.46 + 0.54 * bk;
+        h *= 0.52 + 0.48 * bk;
       }
       if (isSeam) {
         r = 18; g = 15; b = 12;
@@ -4054,6 +4070,50 @@ export function createEdgeAOTexture() {
       }
     }
     ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  });
+}
+
+// Отдельная полоса AO для пола с запечённой пылью, песком и мелкой крошкой (0 лишних полигонов и draw calls!)
+export function createEdgeAOFloorTexture() {
+  return cached('edgeAOFloor', () => {
+    const w = 128;
+    const h = 128;
+    const rand = mulberry32(4179);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const t = 1 - y / (h - 1);
+      const baseAlpha = Math.pow(t, 1.55) * 234;
+      for (let x = 0; x < w; x++) {
+        const wave = 0.86 + 0.28 * Math.sin(x * 0.16) * Math.cos(x * 0.09);
+        const alpha = Math.min(246, Math.round(baseAlpha * wave));
+        const idx = (y * w + x) * 4;
+        img.data[idx] = 7;
+        img.data[idx + 1] = 6;
+        img.data[idx + 2] = 5;
+        img.data[idx + 3] = alpha;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    // Разнородные пыльные вкрапления, песок и крошка штукатурки у стыка со стеной
+    for (let i = 0; i < 190; i++) {
+      const px = rand() * w;
+      const py = h - 3 - Math.pow(rand(), 2.0) * 56;
+      const rx = 0.9 + rand() * 2.8;
+      const ry = rx * (0.55 + rand() * 0.65);
+      const tone = rand() < 0.35 ? 24 + Math.floor(rand() * 20) : 52 + Math.floor(rand() * 42);
+      ctx.fillStyle = `rgba(${tone + 6},${tone + 2},${tone - 4},${(0.45 + rand() * 0.42).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;

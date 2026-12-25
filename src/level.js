@@ -18,6 +18,7 @@ import {
   createLightHaloTexture,
   createContactShadowTexture,
   createEdgeAOTexture,
+  createEdgeAOFloorTexture,
   createFloorGrimeTexture,
   createSensorFaceMaterial,
   createMicGrilleMaterial,
@@ -502,12 +503,19 @@ export function buildLevel(scene, stage = 1) {
   const lightHaloTex = createLightHaloTexture();
   const contactShadowTex = createContactShadowTexture();
   const edgeAOTex = createEdgeAOTexture();
+  const edgeAOFloorTex = createEdgeAOFloorTexture();
   const floorGrimeTex = createFloorGrimeTexture();
   const edgeAOMat = new THREE.MeshBasicMaterial({
     map: edgeAOTex,
     transparent: true,
     depthWrite: false,
     opacity: 0.92,
+  });
+  const edgeAOFloorMat = new THREE.MeshBasicMaterial({
+    map: edgeAOFloorTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.94,
   });
   const floorGrimeMat = new THREE.MeshBasicMaterial({
     map: floorGrimeTex,
@@ -519,7 +527,7 @@ export function buildLevel(scene, stage = 1) {
     map: contactShadowTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.78,
+    opacity: 0.92,
   });
 
   const addContactShadow = (wx, wz, sx, sz) => {
@@ -674,6 +682,8 @@ export function buildLevel(scene, stage = 1) {
   const aoFloorMatrices = [];
   const aoCeilMatrices = [];
   const grimeMatrices = [];
+  const crumbMatrices = [];
+  const crumbColors = [];
   // Батчинг всей статичной геометрии коридора + дверных арок в InstancedMesh
   const trimBuckets = {
     beam: [], duct: [], flangeDuct: [], grille: [], pipe: [], hanger: [], flange: [],
@@ -1209,6 +1219,46 @@ export function buildLevel(scene, stage = 1) {
           pushTr(trimBuckets.pilaster, cx, WALL_H * 0.5, cz);
           pushTr(trimBuckets.cap, cx, WALL_H - 0.07, cz);
           pushTr(trimBuckets.foot, cx, 0.12, cz);
+
+          // Оптимизированный кластер разнородных крошек прямо в углу (1 общий InstancedMesh из 4-треугольных обломков!)
+          const cCount = 3 + ((c * 13 + r * 7) % 4);
+          for (let k = 0; k < cCount; k++) {
+            const h1 = (((c * 31 + r * 17 + k * 43 + sx * 11 + sz * 23) % 97) + 97) % 97 / 97;
+            const h2 = (((c * 19 + r * 41 + k * 29 + sx * 7 + sz * 13) % 89) + 89) % 89 / 89;
+            const h3 = (((c * 53 + r * 11 + k * 17) % 83) + 83) % 83 / 83;
+            const px = wx + sx * (TILE * 0.44 - h1 * 0.42);
+            const pz = wz + sz * (TILE * 0.44 - h2 * 0.42);
+            const bs = 0.42 + h3 * 1.15;
+            const sy = bs * (0.24 + h1 * 0.36);
+            const szS = bs * (0.62 + h2 * 0.72);
+            tmpPos.set(px, sy * 0.018, pz);
+            tmpEuler.set(h1 * 3.1, h2 * 6.2, h3 * 3.1);
+            tmpQuat.setFromEuler(tmpEuler);
+            crumbMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(bs, sy, szS)));
+            // 3 натуральных оттенка: светлый скол штукатурки, серый бетон, ржаво-бурый обломок
+            const tone = k % 3 === 0 ? [0.78, 0.74, 0.66] : k % 3 === 1 ? [0.46, 0.45, 0.42] : [0.52, 0.36, 0.26];
+            const mul = 0.76 + h1 * 0.38;
+            crumbColors.push(new THREE.Color(tone[0] * mul, tone[1] * mul, tone[2] * mul));
+          }
+        }
+        // Редкие россыпи крошек вдоль стен вне углов (включая редкие мелкие у плинтуса)
+        if ((c * 11 + r * 19 + stage * 5) % 2 === 0 && !isWalkable(c, r - 1)) {
+          const nCrumb = isOfficeTile ? 2 : 3;
+          for (let k = 0; k < nCrumb; k++) {
+            const h1 = (((c * 23 + r * 37 + k * 61) % 97) + 97) % 97 / 97;
+            const h2 = (((c * 47 + r * 13 + k * 31) % 89) + 89) % 89 / 89;
+            const px = wx + (h1 - 0.5) * (TILE * 0.78);
+            const pz = wz - TILE * 0.45 + h2 * 0.34;
+            const bs = 0.34 + h2 * 0.88;
+            const sy = bs * (0.22 + h1 * 0.30);
+            tmpPos.set(px, sy * 0.016, pz);
+            tmpEuler.set(h2 * 3.1, h1 * 6.2, h2 * 2.4);
+            tmpQuat.setFromEuler(tmpEuler);
+            crumbMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, new THREE.Vector3(bs, sy, bs * (0.58 + h1 * 0.65))));
+            const tone = k % 2 === 0 ? [0.68, 0.64, 0.56] : [0.42, 0.41, 0.38];
+            const mul = 0.72 + h2 * 0.4;
+            crumbColors.push(new THREE.Color(tone[0] * mul, tone[1] * mul, tone[2] * mul));
+          }
         }
 
         // Провода ТОЛЬКО между реальными клеммными коробками и НЕ сквозь арки, стены офиса или трафарет Б-4!
@@ -1306,9 +1356,15 @@ export function buildLevel(scene, stage = 1) {
   makeInstanced(wallGeo, getAOWallMat(wallStencilMat), wallBuckets.stencil, true, wallColorBuckets.stencil);
   makeInstanced(floorGeo, floorMat, floorMatrices, true, floorColors);
   makeInstanced(ceilGeo, ceilMat, ceilMatrices, false, ceilColors);
-  makeInstanced(aoFloorGeo, edgeAOMat, aoFloorMatrices, false);
+  makeInstanced(aoFloorGeo, edgeAOFloorMat, aoFloorMatrices, false);
   makeInstanced(aoCeilGeo, edgeAOMat, aoCeilMatrices, false);
   makeInstanced(grimeGeo, floorGrimeMat, grimeMatrices, false);
+  if (crumbMatrices.length > 0) {
+    const crumbGeo = new THREE.TetrahedronGeometry(0.036, 0); // 4 треугольника на крошку!
+    const crumbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.04, envMapIntensity: 0.1 });
+    makeInstanced(crumbGeo, crumbMat, crumbMatrices, false, crumbColors);
+    officeDisposableMats.push(crumbMat);
+  }
   makeInstanced(beamGeo, darkMetalMat, trimBuckets.beam, false);
   makeInstanced(ductGeo, darkMetalMat, trimBuckets.duct, false);
   makeInstanced(flangeDuctGeo, darkTrimMat, trimBuckets.flangeDuct, false);
@@ -1434,7 +1490,7 @@ export function buildLevel(scene, stage = 1) {
     g.position.set(wx + ox, 0, wz + oz);
     g.rotation.y = rotY;
     levelGroup.add(g);
-    addContactShadow(wx + ox, wz + oz, hw * 2.4, hd * 2.4);
+    addContactShadow(wx + ox, wz + oz, hw * 2.85, hd * 2.85);
     colliders.push({ minX: wx + ox - hw, maxX: wx + ox + hw, minZ: wz + oz - hd, maxZ: wz + oz + hd });
 
     const fwd = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY));
@@ -1830,7 +1886,7 @@ export function buildLevel(scene, stage = 1) {
     }
 
     levelGroup.add(g);
-    const shadow = baseY === 0 ? addContactShadow(wx, wz, w * 1.48, d * 1.48) : null;
+    const shadow = baseY === 0 ? addContactShadow(wx, wz, w * 1.72, d * 1.72) : null;
     physicsSpecs.push({
       kind: 'crate',
       mesh: g,
