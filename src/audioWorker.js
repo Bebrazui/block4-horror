@@ -33,34 +33,55 @@ function makeBrown(sr, durationSec) {
   return data;
 }
 
+// Двухполосный импульс реверберации сырого бетонного бункера:
+// пре-задержка (14 мс), диффузные ранние отражения (кластеры вместо одиночных «гвоздей»),
+// и частотно-зависимое затухание (низ гудит дольше верха).
 function makeReverbIR(sr, duration, decay) {
   const length = Math.floor(sr * duration);
   const left = new Float32Array(length);
   const right = new Float32Array(length);
+  const preDelay = Math.floor(0.014 * sr);
   const earlyTaps = [
-    [0.011, 0.55], [0.019, 0.42], [0.027, 0.36],
-    [0.038, 0.30], [0.049, 0.24], [0.067, 0.19],
+    [0.014, 0.44], [0.021, 0.36], [0.029, 0.32], [0.036, 0.28],
+    [0.044, 0.25], [0.053, 0.22], [0.064, 0.19], [0.078, 0.16],
+    [0.091, 0.14], [0.107, 0.11], [0.124, 0.09],
   ];
   const channels = [left, right];
   for (let ch = 0; ch < 2; ch++) {
     const channel = channels[ch];
-    let last = 0;
-    for (let i = 0; i < length; i++) {
-      const t = i / length;
-      const white = (Math.random() * 2 - 1) * Math.pow(1 - t, decay);
-      const smooth = 0.28 + 0.60 * t;
-      last = last * smooth + white * (1 - smooth);
-      channel[i] = last * 0.66;
+    let lpLow = 0;
+    let lpMid = 0;
+    let hpState = 0;
+    for (let i = preDelay; i < length; i++) {
+      const t = (i - preDelay) / (length - preDelay);
+      const fadeIn = Math.min(1, (i - preDelay) / (sr * 0.018));
+      const w = Math.random() * 2 - 1;
+      // Низкие частоты живут дольше, высокие быстро гасятся сырым бетоном и воздухом
+      const envLow = Math.pow(1 - t, decay * 0.82);
+      const envHigh = Math.pow(1 - t, decay * 1.95);
+      lpLow = lpLow * 0.84 + w * 0.16;
+      lpMid = lpMid * 0.42 + w * 0.58;
+      const hi = w - lpMid;
+      let sample = (lpLow * envLow * 0.62 + (lpMid - lpLow) * envLow * 0.42 + hi * envHigh * 0.24) * fadeIn;
+      // Мягкий срез самого низа (< 120 Гц), чтобы не гудело как труба
+      hpState = hpState * 0.985 + sample * 0.015;
+      channel[i] = (sample - hpState) * 0.72;
     }
-    const chOffset = ch === 0 ? 0 : 0.0024;
-    for (const [sec, amp] of earlyTaps) {
-      const idx = Math.floor((sec + chOffset) * sr);
-      if (idx + 3 < length) {
-        const sign = (idx + ch) % 2 === 0 ? 1 : -1;
-        channel[idx] += sign * amp * 0.75;
-        channel[idx + 1] += sign * amp * 0.38;
-        channel[idx + 2] -= sign * amp * 0.18;
+    // Диффузные кластеры ранних отражений (без гребёнчатого металлического призвука)
+    const chOffset = ch === 0 ? 0 : 0.0031;
+    for (let ti = 0; ti < earlyTaps.length; ti++) {
+      const [sec, amp] = earlyTaps[ti];
+      const baseIdx = Math.floor((sec + chOffset + (ch ? 0.001 : -0.001) * (ti % 3)) * sr);
+      const burstLen = Math.floor(0.0035 * sr);
+      for (let j = 0; j < burstLen && baseIdx + j < length; j++) {
+        const w = Math.sin((j / burstLen) * Math.PI);
+        channel[baseIdx + j] += (Math.random() * 2 - 1) * amp * w * 0.22;
       }
+    }
+    // Лёгкий естественный спад самого конца
+    const tailCut = Math.floor(sr * 0.15);
+    for (let i = 0; i < tailCut && i < length; i++) {
+      channel[length - 1 - i] *= i / tailCut;
     }
   }
   return { left, right };

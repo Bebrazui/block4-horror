@@ -30,31 +30,43 @@ function createReverbImpulse(ctx, duration = 3.2, decay = 2.6) {
   const sr = ctx.sampleRate;
   const length = Math.floor(sr * duration);
   const impulse = ctx.createBuffer(2, length, sr);
-  // Дискретные ранние отражения бетонного коридора (с лёгким рассинхроном L/R для ширины сцены)
+  const preDelay = Math.floor(0.014 * sr);
   const earlyTaps = [
-    [0.011, 0.55], [0.019, 0.42], [0.027, 0.36],
-    [0.038, 0.30], [0.049, 0.24], [0.067, 0.19],
+    [0.014, 0.44], [0.021, 0.36], [0.029, 0.32], [0.036, 0.28],
+    [0.044, 0.25], [0.053, 0.22], [0.064, 0.19], [0.078, 0.16],
+    [0.091, 0.14], [0.107, 0.11], [0.124, 0.09],
   ];
   for (let ch = 0; ch < 2; ch++) {
     const channel = impulse.getChannelData(ch);
-    let last = 0;
-    for (let i = 0; i < length; i++) {
-      const t = i / length;
-      const white = (Math.random() * 2 - 1) * Math.pow(1 - t, decay);
-      // Низкочастотное сглаживание хвоста (воздух и сырой бетон съедают верх)
-      const smooth = 0.28 + 0.60 * t;
-      last = last * smooth + white * (1 - smooth);
-      channel[i] = last * 0.66;
+    let lpLow = 0;
+    let lpMid = 0;
+    let hpState = 0;
+    for (let i = preDelay; i < length; i++) {
+      const t = (i - preDelay) / (length - preDelay);
+      const fadeIn = Math.min(1, (i - preDelay) / (sr * 0.018));
+      const w = Math.random() * 2 - 1;
+      const envLow = Math.pow(1 - t, decay * 0.82);
+      const envHigh = Math.pow(1 - t, decay * 1.95);
+      lpLow = lpLow * 0.84 + w * 0.16;
+      lpMid = lpMid * 0.42 + w * 0.58;
+      const hi = w - lpMid;
+      const sample = (lpLow * envLow * 0.62 + (lpMid - lpLow) * envLow * 0.42 + hi * envHigh * 0.24) * fadeIn;
+      hpState = hpState * 0.985 + sample * 0.015;
+      channel[i] = (sample - hpState) * 0.72;
     }
-    const chOffset = ch === 0 ? 0 : 0.0024;
-    for (const [sec, amp] of earlyTaps) {
-      const idx = Math.floor((sec + chOffset) * sr);
-      if (idx + 3 < length) {
-        const sign = (idx + ch) % 2 === 0 ? 1 : -1;
-        channel[idx] += sign * amp * 0.75;
-        channel[idx + 1] += sign * amp * 0.38;
-        channel[idx + 2] -= sign * amp * 0.18;
+    const chOffset = ch === 0 ? 0 : 0.0031;
+    for (let ti = 0; ti < earlyTaps.length; ti++) {
+      const [sec, amp] = earlyTaps[ti];
+      const baseIdx = Math.floor((sec + chOffset + (ch ? 0.001 : -0.001) * (ti % 3)) * sr);
+      const burstLen = Math.floor(0.0035 * sr);
+      for (let j = 0; j < burstLen && baseIdx + j < length; j++) {
+        const win = Math.sin((j / burstLen) * Math.PI);
+        channel[baseIdx + j] += (Math.random() * 2 - 1) * amp * win * 0.22;
       }
+    }
+    const tailCut = Math.floor(sr * 0.15);
+    for (let i = 0; i < tailCut && i < length; i++) {
+      channel[length - 1 - i] *= i / tailCut;
     }
   }
   return impulse;
@@ -195,12 +207,21 @@ export class HorrorAudio {
       convolver.buffer = createReverbImpulse(this.ctx, 3.1, 2.5);
     }
     this.precomputed = null;
+    // Чистка хвоста реверберации: режем мутный суб-низ (< 150 Гц) и песочный верх (> 4.6 кГц)
+    const revHP = this.ctx.createBiquadFilter();
+    revHP.type = 'highpass';
+    revHP.frequency.value = 150;
+    const revLP = this.ctx.createBiquadFilter();
+    revLP.type = 'lowpass';
+    revLP.frequency.value = 4600;
     const wetGain = this.ctx.createGain();
-    wetGain.gain.value = 0.42;
+    wetGain.gain.value = 0.46;
     this.reverbSend = this.ctx.createGain();
     this.reverbSend.gain.value = 1;
-    this.reverbSend.connect(convolver);
-    convolver.connect(wetGain);
+    this.reverbSend.connect(revHP);
+    revHP.connect(convolver);
+    convolver.connect(revLP);
+    revLP.connect(wetGain);
     wetGain.connect(this.master);
 
     this._startAmbientBeds();
@@ -984,34 +1005,59 @@ export class HorrorAudio {
     if (!this.initialized) return;
     const t = this.ctx.currentTime;
 
-    // Защёлка рубильника
-    const clunk = this.ctx.createOscillator();
-    clunk.type = 'sawtooth';
-    clunk.frequency.setValueAtTime(160, t);
-    clunk.frequency.exponentialRampToValueAtTime(42, t + 0.18);
-    const cg = this.ctx.createGain();
-    cg.gain.setValueAtTime(0.45, t);
-    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-    clunk.connect(cg);
-    cg.connect(this.dryBus);
-    cg.connect(this.reverbSend);
-    clunk.start(t);
-    clunk.stop(t + 0.26);
+    // 1. Тяжёлый демпфированный щелчок пружинного рубильника (вместо голой пилы!)
+    const thud = this.ctx.createBufferSource();
+    thud.buffer = this.brownBuf;
+    const tlp = this.ctx.createBiquadFilter();
+    tlp.type = 'lowpass';
+    tlp.frequency.setValueAtTime(520, t);
+    tlp.frequency.exponentialRampToValueAtTime(140, t + 0.14);
+    const tg = this.ctx.createGain();
+    tg.gain.setValueAtTime(0.001, t);
+    tg.gain.linearRampToValueAtTime(0.72, t + 0.004);
+    tg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    thud.connect(tlp);
+    tlp.connect(tg);
+    tg.connect(this.dryBus);
+    tg.connect(this.reverbSend);
+    thud.start(t, Math.random() * 2.0, 0.18);
 
-    // Электрический разряд
-    const arc = this.ctx.createBufferSource();
-    arc.buffer = this.noiseBuf;
-    const af = this.ctx.createBiquadFilter();
-    af.type = 'bandpass';
-    af.frequency.value = 2800;
-    af.Q.value = 3;
-    const ag = this.ctx.createGain();
-    ag.gain.setValueAtTime(0.26, t + 0.05);
-    ag.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
-    arc.connect(af);
-    af.connect(ag);
-    ag.connect(this.reverbSend);
-    arc.start(t + 0.05, Math.random(), 0.36);
+    // 2. Металлический упор защёлки
+    const latch = this.ctx.createBufferSource();
+    latch.buffer = this.noiseBuf;
+    const lbp = this.ctx.createBiquadFilter();
+    lbp.type = 'bandpass';
+    lbp.frequency.value = 1950 + Math.random() * 350;
+    lbp.Q.value = 3.6;
+    const lg = this.ctx.createGain();
+    lg.gain.setValueAtTime(0.001, t + 0.008);
+    lg.gain.linearRampToValueAtTime(0.28, t + 0.011);
+    lg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    latch.connect(lbp);
+    lbp.connect(lg);
+    lg.connect(this.dryBus);
+    lg.connect(this.reverbSend);
+    latch.start(t + 0.008, Math.random() * 2.5, 0.07);
+
+    // 3. Короткая серия микро-искр контакта
+    for (let k = 0; k < 3; k++) {
+      const st = t + 0.045 + k * (0.022 + Math.random() * 0.026);
+      const arc = this.ctx.createBufferSource();
+      arc.buffer = this.pinkBuf;
+      const af = this.ctx.createBiquadFilter();
+      af.type = 'bandpass';
+      af.frequency.value = 3200 + Math.random() * 1800;
+      af.Q.value = 2.4;
+      const ag = this.ctx.createGain();
+      ag.gain.setValueAtTime(0.001, st);
+      ag.gain.linearRampToValueAtTime(0.22 * (1 - k * 0.24), st + 0.002);
+      ag.gain.exponentialRampToValueAtTime(0.001, st + 0.036 + Math.random() * 0.03);
+      arc.connect(af);
+      af.connect(ag);
+      ag.connect(this.dryBus);
+      ag.connect(this.reverbSend);
+      arc.start(st, Math.random() * 3.0, 0.08);
+    }
 
     // Нарастающий гул щитка
     if (this.powerHumGain && this.powerHumOsc) {
@@ -1044,16 +1090,25 @@ export class HorrorAudio {
     g.connect(this.reverbSend);
     scrape.start(t, 0, 2.5);
 
-    const bell = this.ctx.createOscillator();
-    bell.type = 'sine';
-    bell.frequency.setValueAtTime(493.8, t + 0.05);
-    const bg = this.ctx.createGain();
-    bg.gain.setValueAtTime(0.18, t + 0.05);
-    bg.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
-    bell.connect(bg);
-    bg.connect(this.reverbSend);
-    bell.start(t + 0.05);
-    bell.stop(t + 1.7);
+    // Демпфированный советский латунный звонок прибытия (3 негармонических обертона вместо голого синуса)
+    const bellParts = [
+      [493.8, 0.12, 1.55],
+      [992.4, 0.048, 0.68],
+      [1542.0, 0.022, 0.28],
+    ];
+    for (const [freq, amp, dur] of bellParts) {
+      const bell = this.ctx.createOscillator();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(freq, t + 0.05);
+      const bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(0.001, t + 0.05);
+      bg.gain.linearRampToValueAtTime(amp, t + 0.054);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + dur);
+      bell.connect(bg);
+      bg.connect(this.reverbSend);
+      bell.start(t + 0.05);
+      bell.stop(t + 0.08 + dur);
+    }
   }
 
   playHeartbeat(intensity) {
@@ -1440,24 +1495,40 @@ export class HorrorAudio {
     wind.start(t, 0, 3.7);
   }
 
-  // Промышленный зуммер акустического датчика (мягкое реле + два тона без резкого 8-битного квадрата)
+  // Промышленный зуммер акустического датчика (щелчок реле + приглушённые тона с обертоном)
   playSensorBeep(pos) {
     if (!this.initialized) return;
     const t = this.ctx.currentTime;
     const panner = this._connectOccludedPanner(pos, 2.8, 26, 1.0, 0.48);
 
+    const click = this.ctx.createBufferSource();
+    click.buffer = this.noiseBuf;
+    const cbp = this.ctx.createBiquadFilter();
+    cbp.type = 'bandpass';
+    cbp.frequency.value = 2400;
+    cbp.Q.value = 3.5;
+    const cg = this.ctx.createGain();
+    cg.gain.setValueAtTime(0.001, t);
+    cg.gain.linearRampToValueAtTime(0.16, t + 0.002);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
+    click.connect(cbp);
+    cbp.connect(cg);
+    cg.connect(panner);
+    click.start(t, Math.random() * 2.0, 0.025);
+
     for (let i = 0; i < 2; i++) {
-      const st = t + i * 0.145;
+      const st = t + 0.014 + i * 0.145;
       const osc = this.ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(i === 0 ? 1040 : 880, st);
       const filt = this.ctx.createBiquadFilter();
-      filt.type = 'lowpass';
-      filt.frequency.value = 2200;
+      filt.type = 'bandpass';
+      filt.frequency.value = i === 0 ? 1350 : 1120;
+      filt.Q.value = 1.6;
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.001, st);
-      g.gain.linearRampToValueAtTime(0.24, st + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.001, st + 0.098);
+      g.gain.linearRampToValueAtTime(0.22, st + 0.009);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.095);
       osc.connect(filt);
       filt.connect(g);
       g.connect(panner);
@@ -1612,7 +1683,22 @@ export class HorrorAudio {
     const vol = (0.42 + norm * 0.92) * (0.9 + Math.random() * 0.2);
 
     if (material === 'metal') {
-      // Пустая металлическая бочка: два негармонических резонанса + щелчок
+      // Пустая металлическая бочка: короткий ударный щелчок + негармонические резонансы корпуса
+      const hit = this.ctx.createBufferSource();
+      hit.buffer = this.noiseBuf;
+      const hbp = this.ctx.createBiquadFilter();
+      hbp.type = 'bandpass';
+      hbp.frequency.value = 1450 + Math.random() * 550;
+      hbp.Q.value = 2.0;
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.001, t);
+      hg.gain.linearRampToValueAtTime(vol * 0.48, t + 0.002);
+      hg.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+      hit.connect(hbp);
+      hbp.connect(hg);
+      hg.connect(panner);
+      hit.start(t, Math.random() * 2.5, 0.045);
+
       const freqs = [175 + Math.random() * 45, 298 + Math.random() * 65, 512 + Math.random() * 90];
       freqs.forEach((f, i) => {
         const osc = this.ctx.createOscillator();
@@ -1738,19 +1824,29 @@ export class HorrorAudio {
     if (!this.initialized || !worldPos || !this.pinkBuf) return;
     const t = this.ctx.currentTime;
     const out = this._connectOccludedPanner(worldPos, 1.0, 14);
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.pinkBuf;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 2600 + Math.random() * 1400;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.14, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08 + Math.random() * 0.06);
-    src.connect(hp);
-    hp.connect(g);
-    g.connect(out);
-    src.start(t, Math.random() * 3.0, 0.16);
+    // Серия из 3–5 резких микро-разрядов электрической дуги вместо одного шипения
+    const bursts = 3 + Math.floor(Math.random() * 3);
+    let cursor = 0;
+    for (let i = 0; i < bursts; i++) {
+      const st = t + cursor;
+      const src = this.ctx.createBufferSource();
+      src.buffer = i % 2 === 0 ? this.noiseBuf : this.pinkBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 3100 + Math.random() * 3600;
+      bp.Q.value = 1.6 + Math.random() * 2.2;
+      const g = this.ctx.createGain();
+      const peak = (0.09 + Math.random() * 0.09) * (1 - i * 0.14);
+      const dur = 0.016 + Math.random() * 0.032;
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(peak, st + 0.0018);
+      g.gain.exponentialRampToValueAtTime(0.001, st + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start(st, Math.random() * 3.0, dur + 0.01);
+      cursor += 0.018 + Math.random() * 0.045;
+    }
   }
 
   updatePlayerStress(stress, dt) {
@@ -1777,23 +1873,44 @@ export class HorrorAudio {
     }
   }
 
-  playWaterDrip(worldPos) {
-    if (!this.initialized || !worldPos) return;
-    const t = this.ctx.currentTime;
-    const out = this._connectOccludedPanner(worldPos, 1.2, 16);
+  _playRealisticDrip(out, startT, vol = 0.095) {
+    // 1. Крошечный всплеск воды при касании плёнки
+    if (this.pinkBuf) {
+      const sp = this.ctx.createBufferSource();
+      sp.buffer = this.pinkBuf;
+      const sf = this.ctx.createBiquadFilter();
+      sf.type = 'bandpass';
+      sf.frequency.value = 2300 + Math.random() * 1700;
+      sf.Q.value = 2.6;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.0008, startT);
+      sg.gain.linearRampToValueAtTime(vol * 0.65, startT + 0.002);
+      sg.gain.exponentialRampToValueAtTime(0.0008, startT + 0.028);
+      sp.connect(sf);
+      sf.connect(sg);
+      sg.connect(out);
+      sp.start(startT, Math.random() * 3.0, 0.036);
+    }
+    // 2. Резонансный пузырёк Миннарта (быстрый нелинейный подъём частоты)
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
-    const base = 740 + Math.random() * 640;
-    osc.frequency.setValueAtTime(base, t);
-    osc.frequency.exponentialRampToValueAtTime(base * 2.25, t + 0.055);
+    const f0 = 620 + Math.random() * 540;
+    osc.frequency.setValueAtTime(f0, startT + 0.003);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (1.85 + Math.random() * 0.45), startT + 0.042);
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.085, t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    g.gain.setValueAtTime(0.0008, startT + 0.003);
+    g.gain.linearRampToValueAtTime(vol, startT + 0.007);
+    g.gain.exponentialRampToValueAtTime(0.0008, startT + 0.075);
     osc.connect(g);
     g.connect(out);
-    osc.start(t);
-    osc.stop(t + 0.14);
+    osc.start(startT + 0.003);
+    osc.stop(startT + 0.09);
+  }
+
+  playWaterDrip(worldPos) {
+    if (!this.initialized || !worldPos) return;
+    const out = this._connectOccludedPanner(worldPos, 1.2, 16);
+    this._playRealisticDrip(out, this.ctx.currentTime, 0.095);
   }
 
   _triggerAmbientEvent(playerPos) {
@@ -1809,55 +1926,71 @@ export class HorrorAudio {
 
     const roll = Math.random();
     if (roll < 0.48) {
-      // Капля воды с реалистичным восходящим питчем
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sine';
-      const base = 780 + Math.random() * 900;
-      osc.frequency.setValueAtTime(base, t);
-      osc.frequency.exponentialRampToValueAtTime(base * 2.1, t + 0.065);
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-      osc.connect(g);
-      g.connect(panner);
-      osc.start(t);
-      osc.stop(t + 0.15);
+      this._playRealisticDrip(panner, t, 0.10);
     } else if (roll < 0.78) {
-      // Далёкий удар металлической трубы
-      const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
-      const base = 185 + Math.random() * 110;
-      osc.frequency.setValueAtTime(base, t);
-      osc.frequency.exponentialRampToValueAtTime(base * 0.76, t + 0.65);
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.22, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
-      osc.connect(g);
-      g.connect(panner);
-      osc.start(t);
-      osc.stop(t + 0.9);
+      // Далёкий удар по стальной трубе (ударный шум + негармонические моды вместо одного треугольника)
+      const hit = this.ctx.createBufferSource();
+      hit.buffer = this.noiseBuf;
+      const hb = this.ctx.createBiquadFilter();
+      hb.type = 'bandpass';
+      hb.frequency.value = 1100 + Math.random() * 550;
+      hb.Q.value = 2.2;
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.001, t);
+      hg.gain.linearRampToValueAtTime(0.18, t + 0.003);
+      hg.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      hit.connect(hb);
+      hb.connect(hg);
+      hg.connect(panner);
+      hit.start(t, Math.random() * 2.5, 0.06);
+
+      const base = 165 + Math.random() * 95;
+      const modes = [[base, 0.16, 0.95], [base * 2.31, 0.08, 0.58], [base * 3.74, 0.04, 0.34]];
+      for (const [f, a, d] of modes) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.95, t + d);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(a, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + d);
+        osc.connect(g);
+        g.connect(panner);
+        osc.start(t);
+        osc.stop(t + d + 0.04);
+      }
     } else {
-      // Протяжный скрип двери/балки вдалеке
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sawtooth';
-      const f = 140 + Math.random() * 120;
-      osc.frequency.setValueAtTime(f, t);
-      osc.frequency.linearRampToValueAtTime(f * 1.38, t + 0.45);
-      osc.frequency.linearRampToValueAtTime(f * 0.92, t + 1.05);
-      const filt = this.ctx.createBiquadFilter();
-      filt.type = 'bandpass';
-      filt.frequency.value = f * 3.1;
-      filt.Q.value = 10;
+      // Скрип ржавой балки/петли на трении (двойной полосовой фильтр по шуму вместо голой пилы!)
+      const creak = this.ctx.createBufferSource();
+      creak.buffer = this.pinkBuf;
+      const f0 = 360 + Math.random() * 280;
+      const dur = 0.65 + Math.random() * 0.45;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(f0, t);
+      bp.frequency.linearRampToValueAtTime(f0 * 1.48, t + dur * 0.45);
+      bp.frequency.linearRampToValueAtTime(f0 * 0.88, t + dur);
+      bp.Q.value = 14;
+      const bp2 = this.ctx.createBiquadFilter();
+      bp2.type = 'bandpass';
+      bp2.frequency.setValueAtTime(f0 * 1.87, t);
+      bp2.frequency.linearRampToValueAtTime(f0 * 2.3, t + dur * 0.5);
+      bp2.Q.value = 12;
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.14, t + 0.18);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
-      osc.connect(filt);
-      filt.connect(g);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.08);
+      // Прерывистое трение «stick-slip»
+      for (let s = 0.14; s < dur - 0.1; s += 0.075 + Math.random() * 0.05) {
+        g.gain.linearRampToValueAtTime(0.05 + Math.random() * 0.08, t + s);
+        g.gain.linearRampToValueAtTime(0.18 + Math.random() * 0.12, t + s + 0.032);
+      }
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      creak.connect(bp);
+      creak.connect(bp2);
+      bp.connect(g);
+      bp2.connect(g);
       g.connect(panner);
-      osc.start(t);
-      osc.stop(t + 1.15);
+      creak.start(t, Math.random() * 2.2, dur + 0.06);
     }
   }
 }
