@@ -74,6 +74,9 @@ export class PhysicsWorld {
           this.audio.playPhysicsScrape(sc.material, sc.speed, sc);
         }
       }
+      if (this.audio.updateBarrelRoll) {
+        this.audio.updateBarrelRoll(msg.barrelRoll || null);
+      }
       if (msg.loud && this.onLoudNoise) {
         for (const ld of msg.loud) {
           this.onLoudNoise(ld, ld.loudness);
@@ -88,6 +91,7 @@ export class PhysicsWorld {
     this.pendingPushes = [];
     this.pendingAnomaly = null;
     this.inFlight = false;
+    if (this.audio && this.audio.updateBarrelRoll) this.audio.updateBarrelRoll(null);
   }
 
   loadLevelPhysics(wallBoxes, physicsSpecs) {

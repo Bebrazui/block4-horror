@@ -157,7 +157,7 @@ function loadLevel(wallBoxes, bodies) {
         position: new CANNON.Vec3(spec.px, spec.py, spec.pz),
       });
       body.quaternion.set(spec.qx, spec.qy, spec.qz, spec.qw);
-      body.addShape(new CANNON.Cylinder(spec.radius, spec.radius, spec.height, 14));
+      body.addShape(new CANNON.Cylinder(spec.radius, spec.radius, spec.height, 24));
     } else if (spec.kind === 'debris') {
       body = new CANNON.Body({
         mass: spec.mass ?? 1.6,
@@ -175,14 +175,22 @@ function loadLevel(wallBoxes, bodies) {
       body,
       kind: spec.kind,
       material: spec.material,
+      radius: spec.radius || 0.32,
       lastImpactMs: 0,
       lastScrapeMs: 0,
     };
     body.addEventListener('collide', (e) => {
       const now = performance.now();
-      if (now - item.lastImpactMs < 85) return;
+      const q = item.body.quaternion;
+      const upY = Math.abs(1 - 2 * (q.x * q.x + q.z * q.z));
+      const ni = e.contact.ni;
+      const isBarrel = item.kind === 'barrel';
+      const isBarrelFloorFace = isBarrel && upY < 0.5 && Math.abs(ni.y) > 0.65 && item.body.position.y <= item.radius + 0.08;
+      const minCooldown = isBarrelFloorFace ? 280 : (isBarrel ? 220 : 85);
+      if (now - item.lastImpactMs < minCooldown) return;
       const impactVel = Math.abs(e.contact.getImpactVelocityAlongNormal());
-      if (impactVel < 0.42) return;
+      const minVel = isBarrelFloorFace ? 1.45 : (isBarrel ? 0.62 : 0.42);
+      if (impactVel < minVel) return;
       item.lastImpactMs = now;
       pendingImpacts.push({
         material: item.material,
@@ -315,6 +323,7 @@ self.onmessage = (e) => {
 
     const now = performance.now();
     const scrapes = [];
+    let barrelRoll = null;
     for (let i = 0; i < n; i++) {
       const item = dynamicItems[i];
       if (!item.body) {
@@ -355,16 +364,23 @@ self.onmessage = (e) => {
       poseBuf[o + 6] = b.quaternion.w;
 
       const speed = Math.hypot(b.velocity.x, b.velocity.z);
-      const motion = Math.max(speed, b.angularVelocity.length() * 0.35);
-      if (motion > 0.28 && b.position.y < 1.35 && now - item.lastScrapeMs > 125) {
-        item.lastScrapeMs = now;
-        scrapes.push({
-          material: item.material,
-          speed: motion,
-          x: b.position.x,
-          y: b.position.y,
-          z: b.position.z,
-        });
+      if (item.kind === 'barrel' && b.position.y < 0.9) {
+        const rollSpeed = Math.max(speed, b.angularVelocity.length() * (item.radius || 0.32));
+        if (rollSpeed > 0.08 && (!barrelRoll || rollSpeed > barrelRoll.speed)) {
+          barrelRoll = { speed: rollSpeed, x: b.position.x, y: b.position.y, z: b.position.z };
+        }
+      } else {
+        const motion = Math.max(speed, b.angularVelocity.length() * 0.35);
+        if (motion > 0.28 && b.position.y < 1.35 && now - item.lastScrapeMs > 125) {
+          item.lastScrapeMs = now;
+          scrapes.push({
+            material: item.material,
+            speed: motion,
+            x: b.position.x,
+            y: b.position.y,
+            z: b.position.z,
+          });
+        }
       }
     }
 
@@ -376,7 +392,7 @@ self.onmessage = (e) => {
     const out = poseBuf;
     poseBuf = new Float32Array(0);
     self.postMessage(
-      { type: 'state', poses: out, impacts, scrapes: scrapes.length ? scrapes : null, loud },
+      { type: 'state', poses: out, impacts, scrapes: scrapes.length ? scrapes : null, loud, barrelRoll },
       [out.buffer]
     );
     busy = false;
