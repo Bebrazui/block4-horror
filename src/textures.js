@@ -2739,30 +2739,67 @@ export function createCallPanelMaterial() {
   });
 }
 
-export function createPuddleMaterial() {
-  return cached('puddle', _createPuddleMaterial);
+export function createPuddleMaterial(variant = 0) {
+  return cached(`puddle_${variant}`, () => _createPuddleMaterial(variant));
 }
 
-function _createPuddleMaterial() {
+function _createPuddleMaterial(variant = 0) {
   const size = 256;
-  const fbm = makeNoise2D(64, 5151);
+  const rand = mulberry32(5151 + variant * 977);
+  const fbm = makeNoise2D(64, 5151 + variant * 1301);
+  const fbmDetail = makeNoise2D(64, 8231 + variant * 613);
   const alphaCanvas = document.createElement('canvas');
   alphaCanvas.width = alphaCanvas.height = size;
   const ctx = alphaCanvas.getContext('2d');
   const img = ctx.createImageData(size, size);
 
+  // 2–3 смещённых лепестка вместо одного идеального круга (у каждой лужи свой силуэт)
+  const lobeCount = 2 + (variant % 2);
+  const lobes = [];
+  for (let i = 0; i < lobeCount; i++) {
+    const ang = rand() * Math.PI * 2;
+    const off = i === 0 ? 0.04 : 0.16 + rand() * 0.22;
+    lobes.push({
+      cx: Math.cos(ang) * off,
+      cy: Math.sin(ang) * off,
+      sx: 0.78 + rand() * 0.45,
+      sy: 0.78 + rand() * 0.45,
+      r: i === 0 ? 0.56 + rand() * 0.1 : 0.28 + rand() * 0.18,
+    });
+  }
+  const wetRimR = 0.09 + rand() * 0.05;
+  const oilTint = variant % 3 === 0 ? 1 : 0;
+
   for (let y = 0; y < size; y++) {
+    const ny = y / size;
+    const dy0 = (ny - 0.5) * 2;
     for (let x = 0; x < size; x++) {
-      const dx = (x / size - 0.5) * 2;
-      const dy = (y / size - 0.5) * 2;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const wobble = fbm(x / size, y / size, 5, 4) * 0.48;
-      const edge = 1 - Math.max(0, Math.min(1, (dist + wobble - 0.58) / 0.14));
+      const nx = x / size;
+      const dx0 = (nx - 0.5) * 2;
+      const wobble = (fbm(nx, ny, 5, 4) - 0.35) * 0.44 + (fbmDetail(nx, ny, 4, 9) - 0.5) * 0.12;
+      let field = 99;
+      for (let i = 0; i < lobes.length; i++) {
+        const l = lobes[i];
+        const lx = (dx0 - l.cx) / l.sx;
+        const ly = (dy0 - l.cy) / l.sy;
+        const d = Math.sqrt(lx * lx + ly * ly) - l.r;
+        if (d < field) field = d;
+      }
+      // Гладкая кромка: влажная тёмная кайма чуть шире зеркала воды
+      const edge = 1 - Math.max(0, Math.min(1, (field + wobble) / 0.11));
+      const rim = 1 - Math.max(0, Math.min(1, (field + wobble - wetRimR) / 0.13));
+      const edgeFalloff = Math.max(0, Math.min(1, 1 - Math.max(Math.abs(dx0), Math.abs(dy0)) / 0.98));
+      const mask = Math.max(edge, rim * 0.55) * Math.min(1, edgeFalloff * 3.0);
+      if (mask <= 0.004) continue;
+
+      const inner = Math.max(0, Math.min(1, edge));
+      const mud = fbmDetail(nx * 1.4 + 0.3, ny * 1.4 + 0.7, 3, 6);
+      const base = 10 + mud * 8;
       const idx = (y * size + x) * 4;
-      img.data[idx] = 16;
-      img.data[idx + 1] = 18;
-      img.data[idx + 2] = 16;
-      img.data[idx + 3] = Math.round(edge * 222);
+      img.data[idx] = Math.round(base + oilTint * inner * 4);
+      img.data[idx + 1] = Math.round(base + 2 + inner * 3);
+      img.data[idx + 2] = Math.round(base + (oilTint ? 4 : 1));
+      img.data[idx + 3] = Math.round(mask * (inner > 0.4 ? 228 : 165));
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -2770,9 +2807,9 @@ function _createPuddleMaterial() {
   return new THREE.MeshStandardMaterial({
     map: configureTexture(alphaCanvas, true, 1, 1),
     transparent: true,
-    opacity: 0.68,
-    roughness: 0.08,
-    metalness: 0.24,
+    opacity: 0.64 + (variant % 3) * 0.06,
+    roughness: 0.06 + (variant % 2) * 0.05,
+    metalness: 0.22 + (variant % 3) * 0.04,
     envMapIntensity: 0.85,
     depthWrite: false,
   });

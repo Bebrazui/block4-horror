@@ -487,7 +487,7 @@ export function buildLevel(scene, stage = 1) {
   const barrelRedMat = createBarrelMaterial('red');
   const lampHousingMat = createLampHousingMaterial();
   const elevatorMat = createHazardDoorMaterial();
-  const puddleMat = createPuddleMaterial();
+  const puddleMats = Array.from({ length: 8 }, (_, i) => createPuddleMaterial(i));
   const sensorFaceMat = createSensorFaceMaterial();
   const micGrilleMat = createMicGrilleMaterial();
   const notePaperMat = createNotePaperMaterial();
@@ -1538,15 +1538,23 @@ export function buildLevel(scene, stage = 1) {
     [10, 9, 1.15],
   ];
   const puddleGeo = new THREE.PlaneGeometry(2.2, 2.2);
-  for (const [c, r, s] of puddleCoords) {
-    const p = new THREE.Mesh(puddleGeo, puddleMat);
+  puddleCoords.forEach(([c, r, s], i) => {
+    const hash = ((c * 37 + r * 73 + stage * 19 + i * 11) % 100) / 100;
+    const mat = puddleMats[(i + (stage - 1) * 3) % puddleMats.length];
+    const p = new THREE.Mesh(puddleGeo, mat);
     p.rotation.x = -Math.PI * 0.5;
-    p.position.set(c * TILE + (c % 2 === 0 ? 0.25 : -0.2), 0.012, r * TILE + (r % 2 === 0 ? -0.2 : 0.25));
-    p.scale.set(s, s * 0.85, 1);
-    p.rotation.z = (c * 1.7 + r * 0.9) % Math.PI;
+    p.position.set(
+      c * TILE + (hash - 0.5) * 0.72,
+      0.012,
+      r * TILE + ((((c * 17 + r * 43 + i * 29) % 100) / 100) - 0.5) * 0.72
+    );
+    const sx = s * (0.86 + hash * 0.34);
+    const sy = s * (0.72 + ((hash * 1.7) % 1) * 0.42);
+    p.scale.set(sx, sy, 1);
+    p.rotation.z = hash * Math.PI * 2;
     levelGroup.add(p);
-    puddles.push({ x: p.position.x, z: p.position.z, radius: 0.88 * s });
-  }
+    puddles.push({ x: p.position.x, z: p.position.z, radius: 0.82 * ((sx + sy) * 0.5) });
+  });
 
   const addCeilingLamp = (c, r, colorHex, intensity, distance, flicker = false) => {
     const wx = c * TILE;
