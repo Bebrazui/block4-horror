@@ -646,8 +646,8 @@ export function buildLevel(scene, stage = 1) {
   const ductGeo = makeWorldBoxGeo(TILE, 0.26, 0.42, 2.2);
   const flangeDuctGeo = makeWorldBoxGeo(0.06, 0.31, 0.48, 1.2);
   const beamGeo = makeWorldBoxGeo(0.28, 0.22, TILE, 2.4);
-  const bbNSGeo = makeWorldBoxGeo(TILE, 0.22, 0.08, 1.8);
-  const bbEWGeo = makeWorldBoxGeo(0.08, 0.22, TILE, 1.8);
+  const bbNSGeo = makeWorldBoxGeo(TILE, 0.08, 0.08, 1.8);
+  const bbEWGeo = makeWorldBoxGeo(0.08, 0.08, TILE, 1.8);
   const crownNSGeo = makeWorldBoxGeo(TILE, 0.14, 0.11, 2.4);
   const crownEWGeo = makeWorldBoxGeo(0.11, 0.14, TILE, 2.4);
   const pilasterGeo = makeWorldBoxGeo(0.24, WALL_H, 0.24, 3.2);
@@ -1145,7 +1145,7 @@ export function buildLevel(scene, stage = 1) {
         // Широкий бетонный цоколь, потолочный карниз и периметральный AO на полу/потолке
         if (!isWalkable(c, r - 1)) {
           if (!isOfficeTile) {
-            pushTr(trimBuckets.bbNS, wx, 0.11, wz - TILE * 0.48);
+            pushTr(trimBuckets.bbNS, wx, 0.04, wz - TILE * 0.48);
             pushTr(trimBuckets.crownNS, wx, WALL_H - 0.07, wz - TILE * 0.47);
           }
           pushEdgeAO(wx, wz, 'n', false);
@@ -1153,7 +1153,7 @@ export function buildLevel(scene, stage = 1) {
         }
         if (!isWalkable(c, r + 1)) {
           if (!isOfficeTile) {
-            pushTr(trimBuckets.bbNS, wx, 0.11, wz + TILE * 0.48);
+            pushTr(trimBuckets.bbNS, wx, 0.04, wz + TILE * 0.48);
             pushTr(trimBuckets.crownNS, wx, WALL_H - 0.07, wz + TILE * 0.47);
           }
           pushEdgeAO(wx, wz, 's', false);
@@ -1161,7 +1161,7 @@ export function buildLevel(scene, stage = 1) {
         }
         if (!isWalkable(c - 1, r)) {
           if (!isOfficeTile) {
-            pushTr(trimBuckets.bbEW, wx - TILE * 0.48, 0.11, wz);
+            pushTr(trimBuckets.bbEW, wx - TILE * 0.48, 0.04, wz);
             pushTr(trimBuckets.crownEW, wx - TILE * 0.47, WALL_H - 0.07, wz);
           }
           pushEdgeAO(wx, wz, 'w', false);
@@ -1169,7 +1169,7 @@ export function buildLevel(scene, stage = 1) {
         }
         if (!isWalkable(c + 1, r)) {
           if (!isOfficeTile) {
-            pushTr(trimBuckets.bbEW, wx + TILE * 0.48, 0.11, wz);
+            pushTr(trimBuckets.bbEW, wx + TILE * 0.48, 0.04, wz);
             pushTr(trimBuckets.crownEW, wx + TILE * 0.47, WALL_H - 0.07, wz);
           }
           pushEdgeAO(wx, wz, 'e', false);

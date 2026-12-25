@@ -302,9 +302,10 @@ function _createWallMaterials() {
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
-    const isPaint = v > 0.565;
+    const isBase = v > 0.905;
+    const isBaseRim = v > 0.905 && v <= 0.916;
+    const isPaint = v > 0.565 && !isBase;
     const isStripe = v > 0.548 && v <= 0.565;
-    const isBase = v > 0.92;
     const fy = y * 0.25;
 
     for (let x = 0; x < size; x++) {
@@ -345,20 +346,30 @@ function _createWallMaterials() {
           hv = 178 + nf * 22 + micro * 4;
           rv = 128 + n * 48 + (peelMask < 0.42 ? 32 : 0);
           if (edgeBand) {
-            cr += 13; cg += 12; cb += 10;
-            hv += 26;
+            cr += 20; cg += 19; cb += 15;
+            hv += 40;
           }
         } else {
-          // Тёмный влажный бетон под облезлой краской
-          cr *= 0.68;
-          cg *= 0.68;
-          cb *= 0.7;
-          hv = 90 + nf * 42 + micro * 12;
-          rv = 238;
+          // Тёмный влажный бетон под облезлой краской + микротень сразу под кромкой скола
+          const innerShadow = peelMask >= 0.305 && peelMask < 0.34;
+          const shade = innerShadow ? 0.44 : 0.68;
+          cr *= shade;
+          cg *= shade;
+          cb *= innerShadow ? 0.45 : 0.7;
+          hv = 74 + nf * 38 + micro * 12;
+          rv = 240;
         }
       } else if (isBase) {
-        cr *= 0.55; cg *= 0.54; cb *= 0.52;
-        rv = 232;
+        // Встроенный ржавый клёпаный металлический отбойник по низу стены (0 лишней геометрии)
+        const rust = Math.max(0, Math.min(1, (n - 0.34) * 2.1 + nf * 0.35));
+        cr = (26 + nf * 12) * (1 - rust) + (68 + nf * 22) * rust;
+        cg = (26 + nf * 11) * (1 - rust) + (38 + nf * 14) * rust;
+        cb = (24 + nf * 10) * (1 - rust) + (22 + nf * 10) * rust;
+        hv = isBaseRim ? 214 + nf * 14 : 186 + nf * 24 - rust * 24;
+        rv = 176 + rust * 58;
+        if (isBaseRim) {
+          cr += 10; cg += 8; cb += 6;
+        }
       }
 
       // Более глубокое неравномерное старение к полу (сырость) и к потолку (копоть)
@@ -419,12 +430,14 @@ function _createWallMaterials() {
     actx.arc(px, py, 19, 0, Math.PI * 2);
     actx.fill();
 
-    // Короткий вертикальный ржавый потёк
-    const dg = actx.createLinearGradient(0, py + 4, 0, py + 58 + rand() * 34);
-    dg.addColorStop(0, 'rgba(62, 32, 16, 0.42)');
-    dg.addColorStop(1, 'rgba(62, 32, 16, 0)');
+    // Выраженный вертикальный ржавый потёк
+    const dripLen = 76 + rand() * 68;
+    const dg = actx.createLinearGradient(0, py + 4, 0, py + dripLen);
+    dg.addColorStop(0, 'rgba(72, 36, 17, 0.56)');
+    dg.addColorStop(0.55, 'rgba(58, 30, 16, 0.24)');
+    dg.addColorStop(1, 'rgba(58, 30, 16, 0)');
     actx.fillStyle = dg;
-    actx.fillRect(px - 2.5, py + 4, 5, 58 + rand() * 34);
+    actx.fillRect(px - 3, py + 4, 6, dripLen);
 
     // Контактная тень под шайбой
     actx.fillStyle = 'rgba(10, 9, 8, 0.72)';
@@ -511,9 +524,33 @@ function _createWallMaterials() {
     hctx.restore();
   }
 
+  // Крупные вертикальные разводы сырости от потолка и заклёпки на нижнем металлическом отбойнике
+  for (let i = 0; i < 20; i++) {
+    const dx = rand() * size;
+    const dw = 18 + rand() * 64;
+    const dh = 140 + rand() * 290;
+    const sg = actx.createLinearGradient(0, 0, 0, dh);
+    sg.addColorStop(0, `rgba(18, 16, 13, ${(0.34 + rand() * 0.26).toFixed(2)})`);
+    sg.addColorStop(0.65, `rgba(38, 28, 18, ${(0.12 + rand() * 0.14).toFixed(2)})`);
+    sg.addColorStop(1, 'rgba(28, 22, 16, 0)');
+    actx.fillStyle = sg;
+    actx.fillRect(dx, 0, dw, dh);
+  }
+  const baseRivetY = Math.round(size * 0.952);
+  for (let rx = 44; rx < size; rx += 92) {
+    actx.fillStyle = 'rgba(10, 9, 8, 0.65)';
+    actx.beginPath(); actx.arc(rx + 1.5, baseRivetY + 2, 6.5, 0, Math.PI * 2); actx.fill();
+    actx.fillStyle = '#3b2b20';
+    actx.beginPath(); actx.arc(rx, baseRivetY, 6, 0, Math.PI * 2); actx.fill();
+    actx.fillStyle = 'rgba(116, 78, 48, 0.35)';
+    actx.beginPath(); actx.arc(rx - 1.5, baseRivetY - 1.5, 2.2, 0, Math.PI * 2); actx.fill();
+    hctx.fillStyle = 'rgb(235,235,235)';
+    hctx.beginPath(); hctx.arc(rx, baseRivetY, 6, 0, Math.PI * 2); hctx.fill();
+  }
+
   // Мягкая сырость, плесень, высолы и редкие трещины (без прямоугольных чиркашей!)
-  drawStains(actx, size, size, rand, 24, 22, 20, 17, 0.32, 1.5);
-  drawStains(actx, size, size, rand, 14, 68, 38, 18, 0.22, 1.7);
+  drawStains(actx, size, size, rand, 28, 22, 20, 17, 0.36, 1.8);
+  drawStains(actx, size, size, rand, 18, 72, 40, 19, 0.28, 1.9);
   drawStains(actx, size, size, rand, 12, 28, 38, 25, 0.24, 1.2);
   drawStains(actx, size, size, rand, 10, 132, 128, 118, 0.13, 1.3);
   drawStains(rctx, size, size, rand, 16, 48, 48, 48, 0.42, 1.4);
@@ -592,10 +629,10 @@ function _createWallMaterials() {
   sctx.restore();
 
   dctx.save();
-  dctx.globalAlpha = 0.54;
+  dctx.globalAlpha = 0.78;
   dctx.drawImage(stencilLayer, 0, 0);
   dctx.restore();
-  drawStains(dctx, size, size, rand, 8, 22, 20, 17, 0.28, 1.4);
+  drawStains(dctx, size, size, rand, 10, 22, 20, 17, 0.28, 1.5);
 
   const wallStencilMat = new THREE.MeshStandardMaterial({
     map: configureTexture(decalCanvas, true, 1, 1),
@@ -606,18 +643,17 @@ function _createWallMaterials() {
     metalness: 0.04,
   });
 
-  // Вторая вариация стены без кляксы скола краски (убирает заметное повторение тайлов в коридоре!)
+  // Вторая вариация стены: циклический сдвиг по X (без зеркальной «бабочки» на стыке с wallMat!)
   const altCanvas = document.createElement('canvas');
   altCanvas.width = altCanvas.height = size;
   const altCtx = altCanvas.getContext('2d');
-  // Переворачиваем и закрашиваем сколы мягкими пятнами сырости
-  altCtx.save();
-  altCtx.translate(size, 0);
-  altCtx.scale(-1, 1);
-  altCtx.drawImage(albedo, 0, 0);
-  altCtx.restore();
-  drawStains(altCtx, size, size, rand, 18, 28, 30, 26, 0.34, 1.3);
-  drawStains(altCtx, size, size, rand, 10, 20, 18, 16, 0.32, 1.6);
+  const shiftX = Math.round(size * 0.44);
+  altCtx.drawImage(albedo, shiftX, 0, size - shiftX, size, 0, 0, size - shiftX, size);
+  altCtx.drawImage(albedo, 0, 0, shiftX, size, size - shiftX, 0, shiftX, size);
+  altCtx.fillStyle = 'rgba(34, 40, 34, 0.44)';
+  altCtx.fillRect(0, size * 0.566, size, size * 0.338);
+  drawStains(altCtx, size, size, rand, 22, 26, 28, 24, 0.36, 1.6);
+  drawStains(altCtx, size, size, rand, 14, 64, 36, 18, 0.26, 1.8);
 
   const wallAltMat = new THREE.MeshStandardMaterial({
     map: configureTexture(altCanvas, true, 1, 1),
@@ -1356,43 +1392,54 @@ function _createFloorMaterial() {
       const micro = (grain - Math.floor(grain)) * 2 - 1;
 
       const tx = (x / tilePx) | 0;
-      const tileTint = ((tx * 17 + ty * 31) % 21) - 10;
+      const tileTint = ((tx * 17 + ty * 31) % 29) - 14;
 
       const gx = x % tilePx;
-      const edgeDist = Math.min(gx, tilePx - gx, gyEdge);
-      const isGrout = edgeDist < 7;
-      const isBevel = edgeDist >= 7 && edgeDist < 13;
+      // Неровная кромка шва и грязный край плитки вместо идеальной чёрной сетки
+      const edgeJit = (nf - 0.5) * 4.2;
+      const edgeDist = Math.min(gx, tilePx - gx, gyEdge) + edgeJit;
+      const isGrout = edgeDist < 6.5;
+      const isBevel = edgeDist >= 6.5 && edgeDist < 15;
+      const isDirtyEdge = edgeDist >= 15 && edgeDist < 28;
 
       const idx = (y * size + x) * 4;
       let cr = 56 + n * 30 + nf * 18 + tileTint * 1.15 + micro * 4;
       let cg = 55 + n * 28 + nf * 16 + tileTint * 0.95 + micro * 4;
       let cb = 50 + n * 24 + nf * 14 + tileTint * 0.75 + micro * 3;
       let hv = 162 + n * 48 + nf * 32 + micro * 9;
-      let rv = 152 + n * 64 - nf * 22;
-      // Лёгкая потёртость плитки вместо запечённой зеркальной «лужи» на каждом тайле
-      // (настоящие лужи рисуются отдельно уникальными мешами puddleMats)
-      if (wet < 0.42) {
-        const wFactor = (0.42 - wet) / 0.42;
+      let rv = 132 + n * 76 - nf * 26;
+      // Естественный мягкий отблеск на потёртых участках (без запечённой зеркальной «лужи»)
+      if (wet < 0.44) {
+        const wFactor = (0.44 - wet) / 0.44;
         cr *= 1 - wFactor * 0.14;
         cg *= 1 - wFactor * 0.13;
         cb *= 1 - wFactor * 0.12;
-        rv = Math.max(122, rv - wFactor * 48);
+        rv = Math.max(98, rv - wFactor * 52);
+      }
+
+      if (isDirtyEdge) {
+        const d = (edgeDist - 15) / 13;
+        const grimeK = 0.84 + 0.16 * d;
+        cr *= grimeK; cg *= grimeK; cb *= grimeK * 0.96;
+        rv = Math.min(242, rv + (1 - d) * 34);
       }
 
       if (isBevel) {
-        const b = (edgeDist - 7) / 6;
-        hv *= 0.65 + 0.35 * b;
-        cr *= 0.82 + 0.18 * b;
-        cg *= 0.82 + 0.18 * b;
-        cb *= 0.82 + 0.18 * b;
+        const b = Math.max(0, (edgeDist - 6.5) / 8.5);
+        hv *= 0.62 + 0.38 * b;
+        cr *= 0.76 + 0.24 * b;
+        cg *= 0.76 + 0.24 * b;
+        cb *= 0.75 + 0.25 * b;
+        rv = Math.min(245, rv + (1 - b) * 45);
       }
 
       if (isGrout) {
-        cr = 18 + nf * 18;
-        cg = 17 + nf * 16;
-        cb = 15 + nf * 14;
-        hv = 26 + nf * 24;
-        rv = 242;
+        // Забитый пылью и крошкой цементный раствор вместо глухого чёрного маркера
+        cr = 30 + nf * 22 + micro * 3;
+        cg = 29 + nf * 20 + micro * 3;
+        cb = 26 + nf * 17 + micro * 2;
+        hv = 32 + nf * 28;
+        rv = 244;
       }
 
       aImg.data[idx] = Math.max(0, Math.min(255, cr));
@@ -1525,22 +1572,23 @@ function _createCeilingMaterial() {
   hctx.putImageData(hImg, 0, 0);
   rctx.putImageData(rImg, 0, 0);
 
-  // Реалистичные бурые разводы сырости, просачивающейся сквозь плиты
-  for (let i = 0; i < 8; i++) {
+  // Реалистичные бурые разводы сырости и ржавчина вдоль профилей плит
+  for (let i = 0; i < 12; i++) {
     const px = rand() * size;
     const py = rand() * size;
-    const rad = 28 + rand() * 68;
+    const rad = 28 + rand() * 78;
     const sg = actx.createRadialGradient(px, py, 6, px, py, rad);
-    sg.addColorStop(0.0, 'rgba(34, 24, 14, 0.36)');
-    sg.addColorStop(0.75, 'rgba(54, 38, 22, 0.24)');
-    sg.addColorStop(0.92, 'rgba(66, 48, 28, 0.38)');
-    sg.addColorStop(1.0, 'rgba(66, 48, 28, 0)');
+    sg.addColorStop(0.0, 'rgba(34, 24, 14, 0.42)');
+    sg.addColorStop(0.75, 'rgba(58, 38, 20, 0.28)');
+    sg.addColorStop(0.92, 'rgba(72, 48, 26, 0.44)');
+    sg.addColorStop(1.0, 'rgba(72, 48, 26, 0)');
     actx.fillStyle = sg;
     actx.beginPath();
     actx.arc(px, py, rad, 0, Math.PI * 2);
     actx.fill();
   }
-  drawStains(actx, size, size, rand, 18, 14, 13, 12, 0.38, 1.0);
+  drawStains(actx, size, size, rand, 24, 14, 13, 12, 0.42, 1.0);
+  drawStains(actx, size, size, rand, 12, 66, 38, 18, 0.22, 1.0);
   drawBranchingCracks(actx, hctx, size, size, rand, 2, 0.36);
 
   return new THREE.MeshStandardMaterial({
@@ -2796,12 +2844,12 @@ function _createPuddleMaterial(variant = 0) {
 
       const inner = Math.max(0, Math.min(1, edge));
       const mud = fbmDetail(nx * 1.4 + 0.3, ny * 1.4 + 0.7, 3, 6);
-      const base = 10 + mud * 8;
+      const base = 28 + mud * 14;
       const idx = (y * size + x) * 4;
       img.data[idx] = Math.round(base + oilTint * inner * 4);
       img.data[idx + 1] = Math.round(base + 2 + inner * 3);
       img.data[idx + 2] = Math.round(base + (oilTint ? 4 : 1));
-      img.data[idx + 3] = Math.round(mask * (inner > 0.4 ? 228 : 165));
+      img.data[idx + 3] = Math.round(mask * (inner > 0.4 ? 172 : 112));
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -2809,10 +2857,10 @@ function _createPuddleMaterial(variant = 0) {
   return new THREE.MeshStandardMaterial({
     map: configureTexture(alphaCanvas, true, 1, 1),
     transparent: true,
-    opacity: 0.64 + (variant % 3) * 0.06,
-    roughness: 0.06 + (variant % 2) * 0.05,
-    metalness: 0.22 + (variant % 3) * 0.04,
-    envMapIntensity: 0.85,
+    opacity: 0.38 + (variant % 3) * 0.04,
+    roughness: 0.16 + (variant % 2) * 0.05,
+    metalness: 0.18 + (variant % 3) * 0.03,
+    envMapIntensity: 0.65,
     depthWrite: false,
   });
 }
@@ -3704,7 +3752,7 @@ export function createContactShadowTexture() {
 // Периметральный градиент AO вдоль стыка стена-пол и стена-потолок (v=0 — край стены, v=1 — открытое пространство)
 export function createEdgeAOTexture() {
   return cached('edgeAO', () => {
-    const w = 8;
+    const w = 128;
     const h = 128;
     const canvas = document.createElement('canvas');
     canvas.width = w;
@@ -3712,20 +3760,22 @@ export function createEdgeAOTexture() {
     const ctx = canvas.getContext('2d');
     const img = ctx.createImageData(w, h);
     for (let y = 0; y < h; y++) {
-      // Экспоненциальное затухание от стыка (v=0) к центру коридора (v=1)
+      // Плотный контактный AO в стыке (v=0) + мягкое затухание в центр
       const t = 1 - y / (h - 1);
-      const alpha = Math.round(Math.pow(t, 2.15) * 195);
+      const baseAlpha = Math.pow(t, 1.65) * 228;
       for (let x = 0; x < w; x++) {
+        const wave = 0.88 + 0.24 * Math.sin(x * 0.21) * Math.cos(x * 0.07);
+        const alpha = Math.min(242, Math.round(baseAlpha * wave));
         const idx = (y * w + x) * 4;
-        img.data[idx] = 0;
-        img.data[idx + 1] = 0;
-        img.data[idx + 2] = 0;
+        img.data[idx] = 6;
+        img.data[idx + 1] = 5;
+        img.data[idx + 2] = 4;
         img.data[idx + 3] = alpha;
       }
     }
     ctx.putImageData(img, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     return tex;
   });
@@ -3918,6 +3968,18 @@ export function createFloorGrimeTexture() {
       }
     }
     ctx.putImageData(img, 0, 0);
+    // Мелкая крошка и пыль в пятне грязи (0 лишних draw calls)
+    const gRand = mulberry32(8829);
+    for (let i = 0; i < 95; i++) {
+      const ang = gRand() * Math.PI * 2;
+      const dist = Math.pow(gRand(), 0.7) * size * 0.34;
+      const px = size * 0.5 + Math.cos(ang) * dist;
+      const py = size * 0.5 + Math.sin(ang) * dist;
+      const s = 1 + gRand() * 2.4;
+      const v = 32 + Math.floor(gRand() * 34);
+      ctx.fillStyle = `rgba(${v + 4},${v},${v - 4},${(0.45 + gRand() * 0.35).toFixed(2)})`;
+      ctx.fillRect(px, py, s, s);
+    }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
