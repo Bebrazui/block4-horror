@@ -1138,7 +1138,10 @@ function openElevatorImmediate() {
   level.elevatorLamp.light.color.setHex(col);
   if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(col);
   if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(col);
-  if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(col);
+  if (level.elevatorLamp.coneMat) {
+    if (level.elevatorLamp.coneMat.uniforms) level.elevatorLamp.coneMat.uniforms.uColor.value.setHex(col);
+    else level.elevatorLamp.coneMat.color.setHex(col);
+  }
   if (level.exitTarget) {
     level.exitTarget.open = true;
     level.exitTarget.openProgress = 1;
@@ -1868,7 +1871,10 @@ function performInteract() {
         level.elevatorLamp.light.color.setHex(0x9ca8ad);
         if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(0x9ca8ad);
         if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(0x9ca8ad);
-        if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(0x9ca8ad);
+        if (level.elevatorLamp.coneMat) {
+          if (level.elevatorLamp.coneMat.uniforms) level.elevatorLamp.coneMat.uniforms.uColor.value.setHex(0x9ca8ad);
+          else level.elevatorLamp.coneMat.color.setHex(0x9ca8ad);
+        }
         if (level.exitTarget) level.exitTarget.open = true;
         setTimeout(() => audio.playElevatorOpen(), 450);
         entity.hearNoise(level.exitTarget ? level.exitTarget.hitPos : level.elevatorTarget.hitPos, 4.0);
@@ -1909,7 +1915,10 @@ function performInteract() {
         level.elevatorLamp.light.color.setHex(0x6f8a68);
         if (level.elevatorLamp.bulbMat.uniforms) level.elevatorLamp.bulbMat.uniforms.uColor.value.setHex(0x6f8a68);
         if (level.elevatorLamp.haloMat) level.elevatorLamp.haloMat.color.setHex(0x6f8a68);
-        if (level.elevatorLamp.coneMat) level.elevatorLamp.coneMat.color.setHex(0x6f8a68);
+        if (level.elevatorLamp.coneMat) {
+          if (level.elevatorLamp.coneMat.uniforms) level.elevatorLamp.coneMat.uniforms.uColor.value.setHex(0x6f8a68);
+          else level.elevatorLamp.coneMat.color.setHex(0x6f8a68);
+        }
         level.elevatorTarget.open = true;
         if (level.elevatorTarget.closedCollider) level.elevatorTarget.closedCollider.disabled = true;
         if (level.elevatorTarget.btn2Mat) {
@@ -2415,7 +2424,10 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
       lamp.light.intensity = 0.02;
       if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = 0.0; }
       if (lamp.haloMat) lamp.haloMat.opacity = 0.0;
-      if (lamp.coneMat) lamp.coneMat.opacity = 0.0;
+      if (lamp.coneMat) {
+        if (lamp.coneMat.uniforms) lamp.coneMat.uniforms.uOpacity.value = 0.0;
+        else lamp.coneMat.opacity = 0.0;
+      }
       if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.0;
       continue;
     }
@@ -2441,7 +2453,10 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
       lamp.light.intensity = 0.04;
       if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = 0.0; }
       if (lamp.haloMat) lamp.haloMat.opacity = 0.0;
-      if (lamp.coneMat) lamp.coneMat.opacity = 0.0;
+      if (lamp.coneMat) {
+        if (lamp.coneMat.uniforms) lamp.coneMat.uniforms.uOpacity.value = 0.0;
+        else lamp.coneMat.opacity = 0.0;
+      }
       if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.0;
       continue;
     }
@@ -2450,8 +2465,11 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
       lamp.light.intensity = lamp.baseIntensity * empMult;
       if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = empMult; }
       if (lamp.haloMat) lamp.haloMat.opacity = 0.24 * empMult;
-      if (lamp.coneMat) lamp.coneMat.opacity = 0.13 * empMult;
-      if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.085 * empMult;
+      if (lamp.coneMat) {
+        if (lamp.coneMat.uniforms) lamp.coneMat.uniforms.uOpacity.value = 0.068 * empMult;
+        else lamp.coneMat.opacity = 0.068 * empMult;
+      }
+      if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.045 * empMult;
       lamp.isOn = true;
       continue;
     }
@@ -2465,8 +2483,11 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
     lamp.light.intensity = on ? lamp.baseIntensity * f : 0.05;
     if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = on ? f : 0.0; }
     if (lamp.haloMat) lamp.haloMat.opacity = on ? 0.24 * f : 0.0;
-    if (lamp.coneMat) lamp.coneMat.opacity = on ? 0.13 * f : 0.0;
-    if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = on ? 0.085 * f : 0.0;
+    if (lamp.coneMat) {
+      if (lamp.coneMat.uniforms) lamp.coneMat.uniforms.uOpacity.value = on ? 0.068 * f : 0.0;
+      else lamp.coneMat.opacity = on ? 0.068 * f : 0.0;
+    }
+    if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = on ? 0.045 * f : 0.0;
   }
 
   // Назначаем 3 ближайшие активные лампы/щиток/вентиль в фиксированный пул без аллокаций

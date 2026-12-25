@@ -2573,26 +2573,24 @@ function _createFuseBodyMaterial() {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#c8be9f';
+  ctx.fillStyle = '#9a9178';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.fillStyle = '#8b6830';
+  ctx.fillStyle = '#6e5226';
   ctx.fillRect(0, 18, w, 12);
   ctx.fillRect(0, h - 30, w, 12);
 
-  ctx.fillStyle = '#2c261c';
+  ctx.fillStyle = '#241f17';
   ctx.font = 'bold 28px monospace';
   ctx.textAlign = 'center';
   ctx.fillText('250V 16A', w * 0.5, 74);
 
-  drawStains(ctx, w, h, mulberry32(411), 8, 42, 34, 24, 0.22, 1.0);
+  drawStains(ctx, w, h, mulberry32(411), 16, 36, 28, 20, 0.32, 1.0);
 
   return new THREE.MeshStandardMaterial({
     map: configureTexture(canvas, true, 1, 1),
-    roughness: 0.36,
-    metalness: 0.14,
-    emissive: new THREE.Color(0x6b4e1e),
-    emissiveIntensity: 0.55,
+    roughness: 0.62,
+    metalness: 0.08,
   });
 }
 

@@ -1765,26 +1765,53 @@ export function buildLevel(scene, stage = 1) {
     halo.scale.set(2.0, 0.88, 1);
     lampRoot.add(halo);
 
-    // Едва заметный объёмный конус запылённого света вниз
-    const coneMat = new THREE.MeshBasicMaterial({
-      map: lightConeTex,
-      color: colorHex,
+    // Мягкий объёмный конус света с Fresnel-затуханием по краям (без резкой бумажной трапеции!)
+    const coneMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.13,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       blending: THREE.AdditiveBlending,
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uOpacity: { value: 0.068 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vNormalV = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          float topFade = smoothstep(1.0, 0.88, vUv.y);
+          float botFade = pow(max(0.0, vUv.y), 1.75);
+          float fresnel = pow(max(0.0, abs(dot(vNormalV, vViewDir))), 2.8);
+          gl_FragColor = vec4(uColor, topFade * botFade * fresnel * uOpacity);
+        }
+      `,
     });
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 1.65, 2.85, 16, 1, true), coneMat);
-    cone.position.set(0, -1.72, 0);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 1.75, 2.85, 24, 1, true), coneMat);
+    cone.position.set(0, -1.70, 0);
     lampRoot.add(cone);
+    officeDisposableMats.push(coneMat);
 
     // Мягкий отблеск на полу под каждой лампой (работает даже для дальних ламп вне пула из 3 PointLight!)
     const poolFloorMat = new THREE.MeshBasicMaterial({
       map: lightHaloTex,
       color: colorHex,
       transparent: true,
-      opacity: 0.085,
+      opacity: 0.045,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
