@@ -89,6 +89,7 @@ export class HorrorAudio {
     this.tensionFilter = null;
     this.heartTimer = 0;
     this.breathTimer = 0;
+    this.stressBeatTimer = 0;
     this.ambientEventTimer = 2.5;
     this.powerHumOsc = null;
     this.powerHumGain = null;
@@ -1731,6 +1732,49 @@ export class HorrorAudio {
     f.connect(g);
     g.connect(panner);
     src.start(t, Math.random() * 2.8, 0.17);
+  }
+
+  playSpark(worldPos) {
+    if (!this.initialized || !worldPos || !this.pinkBuf) return;
+    const t = this.ctx.currentTime;
+    const out = this._connectOccludedPanner(worldPos, 1.0, 14);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkBuf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2600 + Math.random() * 1400;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.14, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08 + Math.random() * 0.06);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(out);
+    src.start(t, Math.random() * 3.0, 0.16);
+  }
+
+  updatePlayerStress(stress, dt) {
+    if (!this.initialized || stress < 0.08) return;
+    this.stressBeatTimer -= dt;
+    if (this.stressBeatTimer > 0) return;
+    const interval = 1.08 - stress * 0.50;
+    this.stressBeatTimer = Math.max(0.46, interval);
+    const t = this.ctx.currentTime;
+    const amp = 0.055 + stress * 0.16;
+    for (const [off, f0, k] of [[0, 62, 1.0], [0.16, 54, 0.68]]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f0, t + off);
+      osc.frequency.exponentialRampToValueAtTime(36, t + off + 0.14);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + off);
+      g.gain.linearRampToValueAtTime(amp * k, t + off + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.17);
+      osc.connect(g);
+      g.connect(this.dryBus);
+      osc.start(t + off);
+      osc.stop(t + off + 0.19);
+    }
   }
 
   playWaterDrip(worldPos) {

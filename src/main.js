@@ -787,6 +787,7 @@ function loadStage(stage, keepElapsed = false) {
   game.fusesCarried = 0;
   game.fusesInstalled = 0;
   game.officeUnlocked = false;
+  game.surgeBlackout = 0;
   game.crouching = false;
   game.wasCrouching = false;
   game.crouchVel = 0;
@@ -1895,6 +1896,11 @@ function performInteract() {
       triggerNearbySensor(item.hitPos, 8.0, 2.2);
       updateHUD();
 
+      if (item.installed === 2 && game.stage === 1) {
+        // Короткая просадка/перегорание автомата при вставке 2-го предохранителя
+        game.surgeBlackout = 2.1;
+        audio.playSpark(item.hitPos);
+      }
       if (item.installed >= 3) {
         item.panelLight.color.setHex(0x6f8a68);
         level.elevIndicatorMat.color.setHex(0x6f8a68);
@@ -2651,10 +2657,12 @@ function animate(now) {
   lastTime = now;
   const time = now * 0.001;
 
+  if (game.surgeBlackout > 0) game.surgeBlackout = Math.max(0, game.surgeBlackout - dt);
+  const surgeOff = game.surgeBlackout > 0 && Math.sin(time * 38.0) > -0.45;
   updateLamps(
     time,
     game.phase === 'playing' ? entity.pos : null,
-    game.phase === 'jumpscare' && game.scareTimer > 0.18
+    (game.phase === 'jumpscare' && game.scareTimer > 0.18) || surgeOff
   );
 
   // Живой фон в стартовом меню (хорошо видны коридор, лампы, трубы и глубина)
@@ -3118,6 +3126,45 @@ function animate(now) {
       );
     lastEntityDist = entState.dist;
     if (!game.freezeEntity) physics.applyAnomalyPush(entity.pos, entState.mode === 'chase' ? 1.4 : 0.75);
+
+    // Мягкий пульс игрока при сближении с «Эхо» или в темноте перегрузки щитка
+    const distStress = entState.dist < 8.5 ? Math.pow(1 - entState.dist / 8.5, 1.35) : 0;
+    const surgeStress = game.surgeBlackout > 0 ? 0.55 : 0;
+    audio.updatePlayerStress(Math.min(1, Math.max(distStress, surgeStress)), dt);
+
+    // Периодические искры у повреждённого кабеля щитка, пока питание не восстановлено
+    if (level.sparks && game.stage === 1 && (!level.panelTarget || level.panelTarget.installed < 3)) {
+      const sk = level.sparks;
+      sk.timer -= dt;
+      if (sk.timer <= 0) {
+        sk.timer = 2.2 + Math.random() * 3.8;
+        const near = Math.hypot(sk.origin.x - game.pos.x, sk.origin.z - game.pos.z) < 12;
+        if (near) {
+          audio.playSpark(sk.origin);
+          for (let i = 0; i < sk.items.length; i++) {
+            const p = sk.items[i];
+            p.sp.position.copy(sk.origin);
+            p.vx = (Math.random() - 0.5) * 1.9;
+            p.vy = -0.3 + Math.random() * 1.1;
+            p.vz = -0.4 - Math.random() * 1.2;
+            p.life = 0.24 + Math.random() * 0.28;
+            p.mat.opacity = 0.95;
+            p.sp.visible = true;
+          }
+        }
+      }
+      for (let i = 0; i < sk.items.length; i++) {
+        const p = sk.items[i];
+        if (p.life <= 0) continue;
+        p.life -= dt;
+        p.vy -= 7.8 * dt;
+        p.sp.position.x += p.vx * dt;
+        p.sp.position.y += p.vy * dt;
+        p.sp.position.z += p.vz * dt;
+        p.mat.opacity = Math.max(0, p.life * 2.4);
+        if (p.life <= 0 || p.sp.position.y < 0.05) p.sp.visible = false;
+      }
+    }
 
     if (game.spawnGrace > 0) game.spawnGrace = Math.max(0, game.spawnGrace - dt);
 

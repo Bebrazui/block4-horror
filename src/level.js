@@ -58,9 +58,9 @@ const MAPS = {
     '#...#...#...#',
     '#...#.#.#.###',
     '#.#...#.#...#',
-    '#.#.###.#.###',
+    '#.#.###.#.#.#',
     '#...#...#...#',
-    '###.#.#.#.###',
+    '###.#.#.#.#.#',
     '#...#.#.#...#',
     '#.#...#...#.#',
     '#...#...#...#',
@@ -74,9 +74,9 @@ const MAPS = {
     '#.###...###.#',
     '#.....#.....#',
     '#.###...###.#',
-    '#...#...#...#',
+    '#...........#',
     '#.###.#.###.#',
-    '#...#...#...#',
+    '#...........#',
     '#############',
   ],
 };
@@ -2698,13 +2698,13 @@ export function buildLevel(scene, stage = 1) {
     };
 
     // Разнообразные места спавна: не каждый предмет стоит на одинаковом шаблонном столике!
-    // f1 лежит прямо на металлической картотеке в Офисе 104, b1 — на деревянном ящике (7, 1)
+    // f1 — на картотеке в Офисе 104, b1 — на ящике (7,1), b2 — на ящике (1,7)
     createFusePickup(9, 1, 'f1', Math.PI * 0.5, -1.44, -0.45, 1.45);
     createFusePickup(1, 9, 'f2', Math.PI, 0, 1.18);
     createFusePickup(6, 5, 'f3', 0, 0, -1.18);
 
     createBatteryPickup(7, 1, 'b1', 0, 1.2, -1.1, 0.85);
-    createBatteryPickup(1, 5, 'b2', Math.PI * 0.5, -1.18, 0);
+    createBatteryPickup(1, 7, 'b2', 0.2, -1.2, 1.1, 0.85);
 
     // 2 сюжетные записки в Главе 1
     createNotePickup(11, 1, 'n1', false, 0, 0, -1.18);
@@ -3436,6 +3436,32 @@ export function buildLevel(scene, stage = 1) {
     createNotePickup(3, 7, 'n3', false, 0, 0, -1.18);
   }
 
+  // Лёгкий пул искр от повреждённого кабеля щитка (Глава 1)
+  let sparks = null;
+  if (stage === 1 && panelTarget) {
+    const spMat = new THREE.SpriteMaterial({
+      map: lightHaloTex,
+      color: 0xffb866,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    officeDisposableMats.push(spMat);
+    const items = [];
+    const origin = new THREE.Vector3(panelTarget.hitPos.x + 0.36, 1.98, panelTarget.hitPos.z + 0.08);
+    for (let i = 0; i < 8; i++) {
+      const m = spMat.clone();
+      officeDisposableMats.push(m);
+      const sp = new THREE.Sprite(m);
+      sp.scale.set(0.08, 0.08, 1);
+      sp.visible = false;
+      levelGroup.add(sp);
+      items.push({ sp, mat: m, vx: 0, vy: 0, vz: 0, life: 0 });
+    }
+    sparks = { origin, items, timer: 1.6 };
+  }
+
   return {
     stage,
     levelGroup,
@@ -3444,6 +3470,7 @@ export function buildLevel(scene, stage = 1) {
     physicsSpecs,
     puddles,
     drips,
+    sparks,
     lamps,
     sensors,
     interactables,
