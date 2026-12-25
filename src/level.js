@@ -40,6 +40,11 @@ import {
   createKeyboardMaterial,
   createBinderSpineMaterial,
   createFolderCoverMaterial,
+  createDoorMatMaterial,
+  createArchiveBoxMaterial,
+  createCabinetMetalMaterial,
+  createChairFabricMaterial,
+  createTrashBinMaterial,
 } from './textures.js';
 
 export const TILE = 3.6;
@@ -2566,7 +2571,11 @@ export function buildLevel(scene, stage = 1) {
     const monitorScreenUnlockedMat = createMonitorScreenMaterial(true);
 
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2f23, roughness: 0.88, metalness: 0.04 });
-    const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x3d4340, roughness: 0.62, metalness: 0.58 });
+    const cabinetMat = createCabinetMetalMaterial();
+    const doorMatMat = createDoorMatMaterial();
+    const chairFabricMat = createChairFabricMaterial();
+    const trashMat = createTrashBinMaterial();
+    const archiveBoxMat = createArchiveBoxMaterial();
     const folderMatA = new THREE.MeshStandardMaterial({ color: 0x4b3f30, roughness: 0.92, metalness: 0.02 });
     const folderMatB = new THREE.MeshStandardMaterial({ color: 0x34413a, roughness: 0.92, metalness: 0.02 });
     const folderMatC = new THREE.MeshStandardMaterial({ color: 0x563932, roughness: 0.92, metalness: 0.02 });
@@ -2581,16 +2590,13 @@ export function buildLevel(scene, stage = 1) {
     const penMatA = new THREE.MeshStandardMaterial({ color: 0x6e312a, roughness: 0.65 });
     const penMatB = new THREE.MeshStandardMaterial({ color: 0x364a5e, roughness: 0.65 });
     const penMatC = new THREE.MeshStandardMaterial({ color: 0x8f7438, roughness: 0.65 });
-    const archiveBoxMat = new THREE.MeshStandardMaterial({ color: 0x5c4e3c, roughness: 0.95 });
     const plasticMat = new THREE.MeshStandardMaterial({ color: 0x625c4e, roughness: 0.72, metalness: 0.06 });
     const deskLampShadeMat = new THREE.MeshStandardMaterial({ color: 0x2c362a, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide });
     const lampBulbMat = new THREE.MeshStandardMaterial({ color: 0xdcc396, emissive: 0xc29c60, emissiveIntensity: 0.85, roughness: 0.3 });
-    const matRugMat = new THREE.MeshStandardMaterial({ color: 0x2e2a24, roughness: 0.98, metalness: 0.0 });
-    const trashMat = new THREE.MeshStandardMaterial({ color: 0x353b38, roughness: 0.68, metalness: 0.52, side: THREE.DoubleSide });
     const mugMat = new THREE.MeshStandardMaterial({ color: 0x6c6556, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide });
     officeDisposableMats.push(
-      woodMat, cabinetMat, folderMatA, folderMatB, folderMatC, paperEdgeMat, coffeeMat, ledGreenMat,
-      penMatA, penMatB, penMatC, archiveBoxMat, plasticMat, deskLampShadeMat, lampBulbMat, matRugMat, trashMat, mugMat
+      woodMat, folderMatA, folderMatB, folderMatC, paperEdgeMat, coffeeMat, ledGreenMat,
+      penMatA, penMatB, penMatC, plasticMat, deskLampShadeMat, lampBulbMat, mugMat
     );
 
     // Внутренняя обшивка стен офиса тайл-к-тайлу (без растяжения текстуры и без бетонных болтов)
@@ -2670,14 +2676,31 @@ export function buildLevel(scene, stage = 1) {
     signMesh.position.set(doorTileX, dOpenH + 0.24, doorTileZ + 0.13);
     levelGroup.add(signMesh);
 
-    // Выключатель света справа от двери внутри офиса
-    const swMesh = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 0.025), plasticMat);
-    swMesh.position.set(doorTileX + dOpenW * 0.5 + 0.26, 1.32, doorTileZ - 0.135);
-    levelGroup.add(swMesh);
-    // Коврик у порога
-    const doorRug = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.014, 0.68), matRugMat);
-    doorRug.position.set(doorTileX, 0.018, doorTileZ - 0.62);
-    levelGroup.add(doorRug);
+    // Детализированный двухклавишный выключатель света с рамкой, винтиками и кабель-каналом вверх
+    const swX = doorTileX + dOpenW * 0.5 + 0.28;
+    const swZ = doorTileZ - 0.132;
+    const swFrameParts = [
+      placeGeo(new THREE.BoxGeometry(0.11, 0.145, 0.016), swX, 1.32, swZ),
+      placeGeo(new THREE.BoxGeometry(0.088, 0.122, 0.022), swX, 1.32, swZ - 0.004),
+      placeGeo(new THREE.BoxGeometry(0.026, 0.056, 0.018), swX - 0.019, 1.32, swZ - 0.018),
+      placeGeo(new THREE.BoxGeometry(0.026, 0.056, 0.018), swX + 0.019, 1.32, swZ - 0.018),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(swFrameParts), plasticMat));
+    const swTrimParts = [
+      placeGeo(new THREE.BoxGeometry(0.022, 1.82, 0.016), swX, 2.28, swZ + 0.003), // вертикальный кабель-канал
+      placeGeo(new THREE.CylinderGeometry(0.005, 0.005, 0.012, 8), swX, 1.372, swZ - 0.015),
+      placeGeo(new THREE.CylinderGeometry(0.005, 0.005, 0.012, 8), swX, 1.268, swZ - 0.015),
+      placeGeo(new THREE.BoxGeometry(0.005, 0.060, 0.014), swX, 1.32, swZ - 0.016), // зазор между клавишами
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(swTrimParts), darkTrimMat));
+
+    // Ребристый резиново-ворсовый коврик у порога с резиновой окантовкой
+    const rugBase = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.010, 0.74), darkTrimMat);
+    rugBase.position.set(doorTileX, 0.014, doorTileZ - 0.62);
+    const doorRug = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.008, 0.66), doorMatMat);
+    doorRug.position.set(doorTileX, 0.020, doorTileZ - 0.62);
+    doorRug.receiveShadow = true;
+    levelGroup.add(rugBase, doorRug);
 
     // Коллайдеры боковых простенков двери офиса (герметично прилегают к (8,2) и (10,2))
     colliders.push(
@@ -2695,9 +2718,29 @@ export function buildLevel(scene, stage = 1) {
     doorLeaf.castShadow = true;
     doorLeaf.receiveShadow = true;
     officePivot.add(doorLeaf);
-    const handleBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.15), brassMat);
-    handleBar.position.set(dOpenW - 0.18, 1.06, 0);
-    officePivot.add(handleBar);
+    // Реалистичная дверная фурнитура (окисленная сталь, длинные накладки с винтами, скважина, изогнутые рычаги с обеих сторон)
+    const hx = dOpenW - 0.16;
+    const hMetalParts = [];
+    const hDarkParts = [];
+    for (const sgn of [-1, 1]) {
+      const hz = sgn * 0.036;
+      // Накладка + 4 винта + замочная личинка
+      hMetalParts.push(placeGeo(new THREE.BoxGeometry(0.052, 0.24, 0.009), hx, 1.03, hz));
+      hDarkParts.push(placeGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 10), hx, 0.96, hz + sgn * 0.004));
+      for (const [vx, vy] of [[-0.018, 0.105], [0.018, 0.105], [-0.018, -0.105], [0.018, -0.105]]) {
+        hDarkParts.push(placeGeo(new THREE.CylinderGeometry(0.004, 0.004, 0.012, 6), hx + vx, 1.03 + vy, hz + sgn * 0.003));
+      }
+      // Ось и изогнутый рычаг ручки
+      const leverCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(hx, 1.07, hz + sgn * 0.004),
+        new THREE.Vector3(hx, 1.07, hz + sgn * 0.055),
+        new THREE.Vector3(hx - 0.03, 1.07, hz + sgn * 0.062),
+        new THREE.Vector3(hx - 0.125, 1.07, hz + sgn * 0.058),
+      ]);
+      hMetalParts.push(new THREE.TubeGeometry(leverCurve, 10, 0.011, 8, false));
+    }
+    officePivot.add(new THREE.Mesh(mergeGeoList(hMetalParts), darkMetalMat));
+    officePivot.add(new THREE.Mesh(mergeGeoList(hDarkParts), darkTrimMat));
     levelGroup.add(officePivot);
 
     const officeDoorObj = {
@@ -2909,30 +2952,101 @@ export function buildLevel(scene, stage = 1) {
       pos: new THREE.Vector3(lX - 0.16, ty + 0.21, lZ + 0.16),
     };
 
-    // Офисное кресло (5-лучевая крестовина, слегка развёрнуто)
+    // Детализированное офисное кресло (мягкая дерматиновая обивка, подлокотники, гофра, 5 колёсиков)
     const chairG = new THREE.Group();
     chairG.position.set(deskX - 0.08, 0, deskZ + 0.72);
     chairG.rotation.y = -0.32;
-    const chairParts = [
-      placeGeo(new THREE.BoxGeometry(0.46, 0.055, 0.44), 0, 0.46, 0),
-      placeGeo(new THREE.BoxGeometry(0.44, 0.46, 0.055), 0, 0.74, 0.21),
-      placeGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 10), 0, 0.23, 0),
-      placeGeo(new THREE.BoxGeometry(0.06, 0.26, 0.04), 0, 0.56, 0.22),
+    const chairCushionParts = [
+      placeGeo(new THREE.BoxGeometry(0.46, 0.068, 0.44), 0, 0.47, 0),
+      placeGeo(new THREE.BoxGeometry(0.43, 0.44, 0.062), 0, 0.76, 0.21),
     ];
+    chairG.add(new THREE.Mesh(mergeGeoList(chairCushionParts), chairFabricMat));
+    const chairFrameParts = [
+      placeGeo(new THREE.BoxGeometry(0.44, 0.026, 0.42), 0, 0.428, 0),       // нижний кожух сиденья
+      placeGeo(new THREE.BoxGeometry(0.42, 0.43, 0.024), 0, 0.76, 0.244),    // задний кожух спинки
+      placeGeo(new THREE.CylinderGeometry(0.026, 0.032, 0.34, 12), 0, 0.24, 0), // газлифт
+      placeGeo(new THREE.CylinderGeometry(0.042, 0.048, 0.06, 12), 0, 0.09, 0), // втулка
+      placeGeo(new THREE.BoxGeometry(0.055, 0.30, 0.036), 0, 0.56, 0.235),   // опора спинки
+    ];
+    // Подлокотники
+    for (const ax of [-0.245, 0.245]) {
+      chairFrameParts.push(placeGeo(new THREE.BoxGeometry(0.032, 0.20, 0.036), ax, 0.54, 0.04));
+      chairFrameParts.push(placeGeo(new THREE.BoxGeometry(0.056, 0.026, 0.28), ax, 0.65, 0.03));
+    }
+    // 5-лучевая крестовина с двойными колёсиками
     for (let i = 0; i < 5; i++) {
       const ang = (i / 5) * Math.PI * 2;
-      const leg = new THREE.BoxGeometry(0.036, 0.03, 0.26);
+      const leg = new THREE.BoxGeometry(0.038, 0.032, 0.28);
       leg.rotateY(ang);
-      leg.translate(Math.sin(ang) * 0.13, 0.04, Math.cos(ang) * 0.13);
-      chairParts.push(leg);
+      leg.translate(Math.sin(ang) * 0.145, 0.068, Math.cos(ang) * 0.145);
+      chairFrameParts.push(leg);
+      const wx = Math.sin(ang) * 0.27;
+      const wz = Math.cos(ang) * 0.27;
+      chairFrameParts.push(placeGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.028, 8), wx, 0.045, wz));
+      const wheel = new THREE.CylinderGeometry(0.026, 0.026, 0.034, 12);
+      wheel.rotateZ(Math.PI * 0.5);
+      wheel.rotateY(ang + 0.4);
+      wheel.translate(wx, 0.028, wz);
+      chairFrameParts.push(wheel);
     }
-    chairG.add(new THREE.Mesh(mergeGeoList(chairParts), darkTrimMat));
+    chairG.add(new THREE.Mesh(mergeGeoList(chairFrameParts), darkTrimMat));
     levelGroup.add(chairG);
 
-    // Урна под столом справа
-    const trashBin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.30, 12, 1, true), trashMat);
-    trashBin.position.set(deskX + 0.92, 0.15, deskZ + 0.02);
-    levelGroup.add(trashBin);
+    // Офисная жестяная мусорка (28 граней, дно, скрученный обод сверху, рёбра жёсткости и скомканные листы внутри)
+    const binX = deskX + 0.92;
+    const binZ = deskZ + 0.02;
+    const binWall = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.112, 0.31, 28, 1, true), trashMat);
+    binWall.position.set(binX, 0.165, binZ);
+    const binBottom = new THREE.Mesh(new THREE.CircleGeometry(0.112, 24), darkMetalMat);
+    binBottom.rotation.x = -Math.PI * 0.5;
+    binBottom.position.set(binX, 0.014, binZ);
+    const binRim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.0085, 8, 28), darkMetalMat);
+    binRim.rotation.x = Math.PI * 0.5;
+    binRim.position.set(binX, 0.32, binZ);
+    levelGroup.add(binWall, binBottom, binRim);
+    const crumpleParts = [];
+    for (const [ox, oy, oz, r] of [[-0.03, 0.055, 0.02, 0.042], [0.038, 0.062, -0.025, 0.038], [0.0, 0.095, 0.01, 0.036], [0.22, 0.038, -0.14, 0.032]]) {
+      const g = new THREE.DodecahedronGeometry(r, 0);
+      g.rotateX(ox * 25);
+      g.rotateY(oz * 35);
+      g.translate(binX + ox, oy, binZ + oz);
+      crumpleParts.push(g);
+    }
+    levelGroup.add(new THREE.Mesh(mergeGeoList(crumpleParts), paperEdgeMat));
+
+    // Микроэлементы: розетка под столом с кабелями к монитору/лампе, коробок и ключи на столе
+    const sockX = deskX - 0.38;
+    const sockZ = offMinZ + 0.02;
+    const sockParts = [
+      placeGeo(new THREE.BoxGeometry(0.14, 0.085, 0.022), sockX, 0.36, sockZ),
+      placeGeo(new THREE.BoxGeometry(0.024, 0.034, 0.018), sockX - 0.03, 0.36, sockZ + 0.014),
+    ];
+    levelGroup.add(new THREE.Mesh(mergeGeoList(sockParts), plasticMat));
+    const deskCord1 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(monX - 0.08, ty + 0.14, monZ - 0.24),
+      new THREE.Vector3(monX - 0.04, ty - 0.18, offMinZ + 0.06),
+      new THREE.Vector3(sockX - 0.03, 0.36, sockZ + 0.018),
+    ]);
+    const deskCord2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(lX + 0.02, ty + 0.02, lZ - 0.08),
+      new THREE.Vector3(lX - 0.06, ty - 0.24, offMinZ + 0.05),
+      new THREE.Vector3(sockX + 0.03, 0.35, sockZ + 0.018),
+    ]);
+    levelGroup.add(new THREE.Mesh(mergeGeoList([
+      new THREE.TubeGeometry(deskCord1, 10, 0.0055, 6, false),
+      new THREE.TubeGeometry(deskCord2, 12, 0.0045, 6, false),
+    ]), darkTrimMat));
+    // Спичечный коробок и скрепки/ключи на столе у кружки
+    const matchBox = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.016, 0.036), archiveBoxMat);
+    matchBox.position.set(deskX + 0.08, ty + 0.008, deskZ - 0.12);
+    matchBox.rotation.y = 0.42;
+    const keyRing = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 6, 12), brassMat);
+    keyRing.rotation.x = Math.PI * 0.5;
+    keyRing.position.set(deskX + 0.30, ty + 0.004, deskZ + 0.28);
+    const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.004, 0.009), brassMat);
+    keyBlade.position.set(deskX + 0.33, ty + 0.004, deskZ + 0.295);
+    keyBlade.rotation.y = -0.35;
+    levelGroup.add(matchBox, keyRing, keyBlade);
 
     // Пробковая доска объявлений (без арки, с аккуратной деревянной рамкой)
     const board = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.90, 0.045), woodMat);
@@ -2973,33 +3087,56 @@ export function buildLevel(scene, stage = 1) {
       levelGroup.add(og);
     }
 
-    // Металлическая картотека у западной стены (9, 1) — 4 ящика с бирками и бумагами в открытом ящике
+    // Металлическая картотека у западной стены (9, 1) — фактурная сталь, замок, скобы, рамки бирок и полый выдвинутый ящик
     const cabX = 9 * TILE - 1.44;
     const cabZ = 1 * TILE - 0.45;
     const cabW = 0.58;
     const cabD = 0.92;
     const cabH = 1.42;
-    const cabParts = [placeGeo(new THREE.BoxGeometry(cabW, cabH, cabD), cabX, cabH * 0.5, cabZ)];
+    const cabParts = [
+      placeGeo(new THREE.BoxGeometry(cabW, cabH, cabD), cabX, cabH * 0.5, cabZ),
+      placeGeo(new THREE.BoxGeometry(cabW + 0.024, 0.032, cabD + 0.024), cabX, cabH + 0.014, cabZ), // верхний козырёк
+      placeGeo(new THREE.BoxGeometry(cabW - 0.02, 0.052, cabD - 0.02), cabX, 0.026, cabZ),        // цоколь
+    ];
     const handleParts = [];
     const labelCards = [];
+    const cabDarkParts = [
+      placeGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.018, 12), cabX + cabW * 0.5 + 0.012, cabH - 0.075, cabZ + cabD * 0.32), // личинка замка
+    ];
     for (let di = 0; di < 4; di++) {
-      const pull = di === 1 ? 0.14 : 0.0;
-      const dy = 0.21 + di * 0.33;
-      cabParts.push(placeGeo(new THREE.BoxGeometry(0.03, 0.29, cabD - 0.08), cabX + cabW * 0.5 + 0.015 + pull, dy, cabZ));
-      handleParts.push(placeGeo(new THREE.BoxGeometry(0.035, 0.022, 0.14), cabX + cabW * 0.5 + 0.044 + pull, dy - 0.01, cabZ));
-      handleParts.push(placeGeo(new THREE.BoxGeometry(0.014, 0.068, 0.12), cabX + cabW * 0.5 + 0.034 + pull, dy + 0.075, cabZ));
-      labelCards.push(placeGeo(new THREE.BoxGeometry(0.008, 0.048, 0.098), cabX + cabW * 0.5 + 0.040 + pull, dy + 0.075, cabZ));
+      const pull = di === 1 ? 0.18 : 0.0;
+      const dy = 0.22 + di * 0.31;
+      // Тёмный теневой зазор вокруг фасада ящика
+      cabDarkParts.push(placeGeo(new THREE.BoxGeometry(0.012, 0.295, cabD - 0.06), cabX + cabW * 0.5 + 0.002, dy, cabZ));
+      // Фасад ящика
+      cabParts.push(placeGeo(new THREE.BoxGeometry(0.028, 0.276, cabD - 0.088), cabX + cabW * 0.5 + 0.016 + pull, dy, cabZ));
+      // Изогнутая ручка-скоба
+      const hCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cabX + cabW * 0.5 + 0.028 + pull, dy - 0.015, cabZ - 0.065),
+        new THREE.Vector3(cabX + cabW * 0.5 + 0.054 + pull, dy - 0.015, cabZ - 0.055),
+        new THREE.Vector3(cabX + cabW * 0.5 + 0.054 + pull, dy - 0.015, cabZ + 0.055),
+        new THREE.Vector3(cabX + cabW * 0.5 + 0.028 + pull, dy - 0.015, cabZ + 0.065),
+      ]);
+      handleParts.push(new THREE.TubeGeometry(hCurve, 8, 0.007, 6, false));
+      // Металлическая рамка бирки и белая карточка
+      handleParts.push(placeGeo(new THREE.BoxGeometry(0.012, 0.068, 0.128), cabX + cabW * 0.5 + 0.032 + pull, dy + 0.072, cabZ));
+      labelCards.push(placeGeo(new THREE.BoxGeometry(0.008, 0.048, 0.106), cabX + cabW * 0.5 + 0.037 + pull, dy + 0.072, cabZ));
       if (pull > 0) {
-        cabParts.push(placeGeo(new THREE.BoxGeometry(pull + 0.04, 0.22, cabD - 0.14), cabX + cabW * 0.5 + pull * 0.5, dy - 0.02, cabZ));
-        for (let fi = 0; fi < 4; fi++) {
-          labelCards.push(placeGeo(new THREE.BoxGeometry(0.01, 0.18, cabD - 0.24), cabX + cabW * 0.5 + 0.03 + fi * 0.028, dy + 0.05, cabZ));
+        // Полые боковины и дно выдвинутого ящика + папки разной высоты
+        cabParts.push(placeGeo(new THREE.BoxGeometry(pull, 0.016, cabD - 0.12), cabX + cabW * 0.5 + pull * 0.5, dy - 0.122, cabZ));
+        cabParts.push(placeGeo(new THREE.BoxGeometry(pull, 0.18, 0.016), cabX + cabW * 0.5 + pull * 0.5, dy - 0.03, cabZ - (cabD - 0.13) * 0.5));
+        cabParts.push(placeGeo(new THREE.BoxGeometry(pull, 0.18, 0.016), cabX + cabW * 0.5 + pull * 0.5, dy - 0.03, cabZ + (cabD - 0.13) * 0.5));
+        for (let fi = 0; fi < 5; fi++) {
+          const fh = 0.15 + ((fi * 7) % 4) * 0.022;
+          labelCards.push(placeGeo(new THREE.BoxGeometry(0.008, fh, cabD - 0.18), cabX + cabW * 0.5 + 0.024 + fi * 0.031, dy - 0.114 + fh * 0.5, cabZ));
         }
       }
     }
     levelGroup.add(new THREE.Mesh(mergeGeoList(cabParts), cabinetMat));
-    levelGroup.add(new THREE.Mesh(mergeGeoList(handleParts), brassMat));
+    levelGroup.add(new THREE.Mesh(mergeGeoList(cabDarkParts), darkTrimMat));
+    levelGroup.add(new THREE.Mesh(mergeGeoList(handleParts), darkMetalMat));
     levelGroup.add(new THREE.Mesh(mergeGeoList(labelCards), paperEdgeMat));
-    colliders.push({ minX: cabX - cabW * 0.5, maxX: cabX + cabW * 0.5 + 0.08, minZ: cabZ - cabD * 0.5, maxZ: cabZ + cabD * 0.5 });
+    colliders.push({ minX: cabX - cabW * 0.5, maxX: cabX + cabW * 0.5 + 0.12, minZ: cabZ - cabD * 0.5, maxZ: cabZ + cabD * 0.5 });
 
     // Архивный стеллаж у восточной стены (11, 1): угловые косынки, крестовина, подпятники, коробки и папки с корешками
     const shX = 11 * TILE + 1.48;
@@ -3040,8 +3177,18 @@ export function buildLevel(scene, stage = 1) {
       if (si === 0 || si === 3) {
         const bx = shX - 0.02;
         const bz = si === 0 ? shZ - 0.48 : shZ + 0.50;
-        archBoxes.push(placeGeo(new THREE.BoxGeometry(0.34, 0.26, 0.42), bx, sy + 0.13, bz));
-        archBoxes.push(placeGeo(new THREE.BoxGeometry(0.355, 0.045, 0.435), bx, sy + 0.245, bz));
+        const boxBody = new THREE.BoxGeometry(0.34, 0.26, 0.42);
+        const boxLid = new THREE.BoxGeometry(0.358, 0.046, 0.438);
+        if (si === 3) {
+          boxBody.rotateY(-0.10);
+          boxLid.rotateY(-0.04);
+        } else {
+          boxBody.rotateY(0.05);
+          boxLid.rotateY(0.05);
+        }
+        boxBody.translate(bx, sy + 0.13, bz);
+        boxLid.translate(bx, sy + 0.245, bz);
+        archBoxes.push(boxBody, boxLid);
         if (si === 0) cursor = shZ - 0.18;
       }
       for (let fi = 0; fi < 16 && cursor < maxCur - (si === 3 ? 0.52 : 0.04); fi++) {

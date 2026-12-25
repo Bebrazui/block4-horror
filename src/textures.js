@@ -1269,6 +1269,260 @@ export function createFolderCoverMaterial() {
   });
 }
 
+// Ребристый грязный резиново-ворсовый коврик у порога офиса
+export function createDoorMatMaterial() {
+  return cached('doorMat', () => {
+    const w = 256;
+    const h = 160;
+    const rand = mulberry32(9127);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = w;
+    c.height = hc.height = h;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+    ctx.fillStyle = '#25211c';
+    ctx.fillRect(0, 0, w, h);
+    hctx.fillStyle = '#606060';
+    hctx.fillRect(0, 0, w, h);
+    // Окантовка по периметру
+    ctx.strokeStyle = '#181613';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+    hctx.strokeStyle = '#c8c8c8';
+    hctx.lineWidth = 12;
+    hctx.strokeRect(6, 6, w - 12, h - 12);
+    // Поперечные резиновые рёбра, забитые грязью
+    for (let y = 18; y < h - 18; y += 8) {
+      const wear = 0.6 + 0.4 * Math.abs((y - h * 0.5) / (h * 0.5));
+      const tone = Math.round(32 + rand() * 14);
+      ctx.fillStyle = `rgb(${tone + 4},${tone},${tone - 4})`;
+      ctx.fillRect(16, y, w - 32, 4);
+      hctx.fillStyle = `rgb(${Math.round(160 * wear + 60)},${Math.round(160 * wear + 60)},${Math.round(160 * wear + 60)})`;
+      hctx.fillRect(16, y, w - 32, 4);
+    }
+    // Вытоптанное грязное пятно по центру и песок
+    drawStains(ctx, w, h, rand, 18, 42, 34, 24, 0.36, 0.8);
+    drawStains(ctx, w, h, rand, 12, 16, 14, 12, 0.44, 0.9);
+    for (let i = 0; i < 420; i++) {
+      const s = 48 + Math.floor(rand() * 44);
+      ctx.fillStyle = `rgba(${s + 8},${s},${s - 10},0.28)`;
+      ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 2, 1 + rand() * 2);
+    }
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 2.4), false, 1, 1),
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.08,
+    });
+  });
+}
+
+// Архивная картонная коробка (гофрокартон, скотч, наклейка, прорезь-ручка)
+export function createArchiveBoxMaterial() {
+  return cached('archiveBox', () => {
+    const s = 256;
+    const rand = mulberry32(9311);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = s;
+    c.height = hc.height = s;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+    ctx.fillStyle = '#5e4e3a';
+    ctx.fillRect(0, 0, s, s);
+    hctx.fillStyle = '#909090';
+    hctx.fillRect(0, 0, s, s);
+    // Гофрировка картона
+    for (let y = 0; y < s; y += 3) {
+      ctx.fillStyle = y % 6 === 0 ? 'rgba(28,22,14,0.10)' : 'rgba(130,112,86,0.08)';
+      ctx.fillRect(0, y, s, 1.5);
+      hctx.fillStyle = y % 6 === 0 ? '#787878' : '#a0a0a0';
+      hctx.fillRect(0, y, s, 1.5);
+    }
+    drawStains(ctx, s, s, rand, 18, 28, 22, 14, 0.34, 1.1);
+    // Вертикальная полоса потёртого скотча
+    ctx.fillStyle = 'rgba(148, 130, 92, 0.38)';
+    ctx.fillRect(s * 0.44, 0, 28, s);
+    // Тёмная прорезь-ручка сверху
+    const rrect = (c2, x, y, rw, rh, rr) => {
+      if (c2.roundRect) c2.roundRect(x, y, rw, rh, rr);
+      else c2.rect(x, y, rw, rh);
+    };
+    ctx.fillStyle = '#120f0b';
+    ctx.beginPath();
+    rrect(ctx, s * 0.30, 48, s * 0.40, 26, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(30,24,16,0.65)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    hctx.fillStyle = '#181818';
+    hctx.beginPath();
+    rrect(hctx, s * 0.30, 48, s * 0.40, 26, 12);
+    hctx.fill();
+    // Потёртая бумажная бирка
+    ctx.fillStyle = '#9e957d';
+    ctx.fillRect(46, 118, 164, 78);
+    ctx.strokeStyle = '#383024';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(46, 118, 164, 78);
+    ctx.fillStyle = '#242019';
+    ctx.font = 'bold 20px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('АРХИВ Б-4', s * 0.5, 148);
+    ctx.font = 'bold 15px "Courier New", monospace';
+    ctx.fillText('1988–1991', s * 0.5, 178);
+    // Потёртые тёмные кромки
+    ctx.strokeStyle = 'rgba(20,16,10,0.48)';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, s - 10, s - 10);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 2.0), false, 1, 1),
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.1,
+    });
+  });
+}
+
+// Стальная крашеная картотека с ржавчиной и царапинами
+export function createCabinetMetalMaterial() {
+  return cached('cabinetMetal', () => {
+    const s = 256;
+    const rand = mulberry32(9421);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = s;
+    c.height = hc.height = s;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+    ctx.fillStyle = '#363d39';
+    ctx.fillRect(0, 0, s, s);
+    hctx.fillStyle = '#909090';
+    hctx.fillRect(0, 0, s, s);
+    drawStains(ctx, s, s, rand, 24, 24, 26, 22, 0.36, 1.4);
+    drawStains(ctx, s, s, rand, 14, 72, 40, 20, 0.30, 1.5);
+    // Царапины до металла и потёртые края
+    for (let i = 0; i < 42; i++) {
+      const sx = rand() * s;
+      const sy = rand() * s;
+      ctx.strokeStyle = rand() < 0.5 ? 'rgba(92,98,92,0.34)' : 'rgba(20,22,20,0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + (rand() - 0.5) * 38, sy + (rand() - 0.5) * 18); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(72,42,22,0.45)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, s - 8, s - 8);
+    for (let i = 0; i < 1200; i++) {
+      const v = rand() < 0.5 ? 255 : 0;
+      hctx.fillStyle = `rgba(${v},${v},${v},0.06)`;
+      hctx.fillRect(rand() * s, rand() * s, 2, 2);
+    }
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 1.6), false, 1, 1),
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.68,
+      metalness: 0.58,
+      envMapIntensity: 0.22,
+    });
+  });
+}
+
+// Потёртая дерматиновая обивка офисного кресла
+export function createChairFabricMaterial() {
+  return cached('chairFabric', () => {
+    const s = 256;
+    const rand = mulberry32(9511);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = s;
+    c.height = hc.height = s;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+    ctx.fillStyle = '#2d322c';
+    ctx.fillRect(0, 0, s, s);
+    hctx.fillStyle = '#888888';
+    hctx.fillRect(0, 0, s, s);
+    // Мелкое зерно дерматина + протёртый центр
+    const worn = ctx.createRadialGradient(s * 0.5, s * 0.5, 10, s * 0.5, s * 0.5, s * 0.52);
+    worn.addColorStop(0, 'rgba(66, 62, 50, 0.42)');
+    worn.addColorStop(1, 'rgba(18, 20, 17, 0.48)');
+    ctx.fillStyle = worn;
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1800; i++) {
+      const px = rand() * s;
+      const py = rand() * s;
+      const v = rand() < 0.5 ? 255 : 0;
+      ctx.fillStyle = `rgba(${v},${v},${v},0.035)`;
+      ctx.fillRect(px, py, 2, 2);
+      hctx.fillStyle = `rgba(${v},${v},${v},0.09)`;
+      hctx.fillRect(px, py, 2, 2);
+    }
+    // Потёртая строчка и заломы
+    ctx.strokeStyle = 'rgba(18,20,16,0.55)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 5]);
+    ctx.strokeRect(18, 18, s - 36, s - 36);
+    ctx.setLineDash([]);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 1.8), false, 1, 1),
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 0.78,
+      metalness: 0.08,
+      envMapIntensity: 0.16,
+    });
+  });
+}
+
+// Перфорированная жестяная офисная мусорка (DoubleSide, с рёбрами и ржавчиной)
+export function createTrashBinMaterial() {
+  return cached('trashBin', () => {
+    const s = 256;
+    const rand = mulberry32(9613);
+    const c = document.createElement('canvas');
+    const hc = document.createElement('canvas');
+    c.width = hc.width = s;
+    c.height = hc.height = s;
+    const ctx = c.getContext('2d');
+    const hctx = hc.getContext('2d');
+    ctx.fillStyle = '#323836';
+    ctx.fillRect(0, 0, s, s);
+    hctx.fillStyle = '#909090';
+    hctx.fillRect(0, 0, s, s);
+    // Вертикальные штампованные рёбра жёсткости
+    for (let x = 0; x < s; x += 16) {
+      ctx.fillStyle = 'rgba(16,18,17,0.34)';
+      ctx.fillRect(x, 0, 4, s);
+      hctx.fillStyle = '#505050';
+      hctx.fillRect(x, 0, 4, s);
+    }
+    // Горизонтальные пояски
+    for (const y of [22, 128, 224]) {
+      ctx.fillStyle = 'rgba(84,90,86,0.28)';
+      ctx.fillRect(0, y, s, 8);
+      hctx.fillStyle = '#d4d4d4';
+      hctx.fillRect(0, y, s, 8);
+    }
+    drawStains(ctx, s, s, rand, 18, 68, 38, 20, 0.30, 1.4);
+    drawStains(ctx, s, s, rand, 16, 16, 16, 14, 0.38, 1.3);
+    return new THREE.MeshStandardMaterial({
+      map: configureTexture(c, true, 1, 1),
+      normalMap: configureTexture(buildNormalCanvas(hc, 2.2), false, 1, 1),
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.72,
+      metalness: 0.56,
+      envMapIntensity: 0.18,
+      side: THREE.DoubleSide,
+    });
+  });
+}
+
 // Табличка над дверью офиса
 export function createOfficeSignMaterial() {
   return cached('officeSign', () => {
