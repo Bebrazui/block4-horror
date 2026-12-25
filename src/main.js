@@ -5,7 +5,6 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildLevel, isWalkable, worldToTile } from './level.js';
 import { HorrorAudio } from './audio.js';
 import { StalkerEntity } from './entity.js';
@@ -310,21 +309,21 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const hemiLight = new THREE.HemisphereLight(0x444a4e, 0x222524, 0.42);
+const hemiLight = new THREE.HemisphereLight(0x465258, 0x1b1d1b, 0.28);
 scene.add(hemiLight);
 
 const flashlightTarget = new THREE.Object3D();
 scene.add(flashlightTarget);
 
-const flashlight = new THREE.SpotLight(0xefe6d4, 15.5, 24, 0.78, 0.96, 1.48);
+const flashlight = new THREE.SpotLight(0xf2e4cc, 16.5, 24, 0.74, 0.88, 1.55);
 flashlight.castShadow = settings.shadows;
 const initShadowSz = settings.gfxPreset === 'high' && !isTouch ? 1024 : 512;
 flashlight.shadow.mapSize.set(initShadowSz, initShadowSz);
 flashlight.shadow.camera.near = 0.15;
 flashlight.shadow.camera.far = 18;
-flashlight.shadow.bias = -0.0008;
-flashlight.shadow.normalBias = 0.045;
-flashlight.shadow.radius = 3.0;
+flashlight.shadow.bias = -0.0006;
+flashlight.shadow.normalBias = 0.04;
+flashlight.shadow.radius = 2.2;
 flashlight.target = flashlightTarget;
 scene.add(flashlight);
 
@@ -344,9 +343,9 @@ if (!useNativeMobileAA) {
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * 0.5)), Math.max(1, Math.floor(window.innerHeight * 0.5))),
-    0.10,
-    0.28,
-    0.95
+    0.14,
+    0.36,
+    0.88
   );
   bloomPass.enabled = settings.bloom;
   composer.addPass(bloomPass);
@@ -367,9 +366,12 @@ const renderFrame = () => {
 
 mobileRenderRefs = { bloomPass, flashlight };
 
-const nearGlow = new THREE.PointLight(0xdfd3ba, 0.62, 6.2, 1.65);
+const nearGlow = new THREE.PointLight(0xd9cdb4, 0.58, 6.4, 1.75);
 scene.add(nearGlow);
 const bounceTargetTmp = new THREE.Vector3();
+const bounceColorWarm = new THREE.Color(0xdcc29a);
+const bounceColorCool = new THREE.Color(0x9cb2b8);
+const bounceColorTmp = new THREE.Color();
 let curExposureMult = 1.0;
 
 // Лёгкий объёмный конус луча фонарика (мягкий Fresnel и быстрое затухание, без резких полос при пересечении со стеной)
@@ -573,15 +575,17 @@ function updateAtmosphereFX(dt) {
   if (tDirty) steamGeo.attributes.position.needsUpdate = true;
 }
 
-// Фиксированный пул из 3 PointLight на всю сцену (вместо 12!) — ~3× меньше нагрузки на GPU, 0 перекомпиляции шейдеров
+// Фиксированный пул из 3 PointLight на всю сцену с плавным переключением (без резких «прыжков» света при ходьбе!)
 const lampLightPool = [0, 1, 2].map(() => {
-  const pl = new THREE.PointLight(0x949186, 0, 12, 1.85);
+  const pl = new THREE.PointLight(0x949186, 0, 11, 2.05);
+  pl.userData.curPos = null;
   scene.add(pl);
   return pl;
 });
 // Предвыделенные слоты под кандидатов ламп — ноль GC-аллокаций каждый кадр
 const lampCandPool = Array.from({ length: 16 }, () => ({ pos: null, color: null, intensity: 0, distance: 10, dSq: 0 }));
 const lampCandActive = [];
+let lampSmoothLastTime = -1;
 
 let lastAppliedShadows = settings.shadows;
 function applyGraphicsSettings() {
@@ -747,13 +751,19 @@ function loadStage(stage, keepElapsed = false) {
   level = buildLevel(scene, stage);
 
   if (stage === 2) {
-    scene.background.setHex(0x141b22);
-    scene.fog.color.setHex(0x141b22);
-    scene.fog.density = 0.094;
+    scene.background.setHex(0x11181f);
+    scene.fog.color.setHex(0x11181f);
+    scene.fog.density = 0.090;
+    hemiLight.color.setHex(0x3f4e58);
+    hemiLight.groundColor.setHex(0x171c1e);
+    beamMat.uniforms.uColor.value.setHex(0xdce8ee);
   } else {
-    scene.background.setHex(0x181c1d);
-    scene.fog.color.setHex(0x181c1d);
-    scene.fog.density = 0.088;
+    scene.background.setHex(0x141718);
+    scene.fog.color.setHex(0x141718);
+    scene.fog.density = 0.084;
+    hemiLight.color.setHex(0x465258);
+    hemiLight.groundColor.setHex(0x1b1d1b);
+    beamMat.uniforms.uColor.value.setHex(0xf0e3ca);
   }
 
   game.pos.set(level.spawnPlayer.x, 1.66, level.spawnPlayer.z);
@@ -1936,9 +1946,9 @@ if (dbgFreeze) {
 if (dbgBright) {
   dbgBright.addEventListener('click', () => {
     game.fullBright = !game.fullBright;
-    hemiLight.intensity = game.fullBright ? 1.85 : 0.42;
-    scene.environmentIntensity = game.fullBright ? 0.45 : 0.06;
-    renderer.toneMappingExposure = game.fullBright ? 1.35 * settings.gamma : 0.90 * settings.gamma * curExposureMult;
+    hemiLight.intensity = game.fullBright ? 1.85 : 0.28;
+    scene.environmentIntensity = game.fullBright ? 0.55 : 0.15;
+    renderer.toneMappingExposure = game.fullBright ? 1.35 * settings.gamma : 0.94 * settings.gamma * curExposureMult;
     syncDebugPanel();
   });
 }
@@ -2373,6 +2383,7 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
       if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = 0.0; }
       if (lamp.haloMat) lamp.haloMat.opacity = 0.0;
       if (lamp.coneMat) lamp.coneMat.opacity = 0.0;
+      if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.0;
       continue;
     }
 
@@ -2398,6 +2409,7 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
       if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = 0.0; }
       if (lamp.haloMat) lamp.haloMat.opacity = 0.0;
       if (lamp.coneMat) lamp.coneMat.opacity = 0.0;
+      if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.0;
       continue;
     }
 
@@ -2405,7 +2417,8 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
       lamp.light.intensity = lamp.baseIntensity * empMult;
       if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = empMult; }
       if (lamp.haloMat) lamp.haloMat.opacity = 0.24 * empMult;
-      if (lamp.coneMat) lamp.coneMat.opacity = 0.09 * empMult;
+      if (lamp.coneMat) lamp.coneMat.opacity = 0.13 * empMult;
+      if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = 0.085 * empMult;
       lamp.isOn = true;
       continue;
     }
@@ -2419,7 +2432,8 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
     lamp.light.intensity = on ? lamp.baseIntensity * f : 0.05;
     if (u) { u.uColor.value.copy(lamp.baseColor); u.uPower.value = on ? f : 0.0; }
     if (lamp.haloMat) lamp.haloMat.opacity = on ? 0.24 * f : 0.0;
-    if (lamp.coneMat) lamp.coneMat.opacity = on ? 0.09 * f : 0.0;
+    if (lamp.coneMat) lamp.coneMat.opacity = on ? 0.13 * f : 0.0;
+    if (lamp.poolFloorMat) lamp.poolFloorMat.opacity = on ? 0.085 * f : 0.0;
   }
 
   // Назначаем 3 ближайшие активные лампы/щиток/вентиль в фиксированный пул без аллокаций
@@ -2463,18 +2477,36 @@ function updateLamps(time, anomalyPos = null, forceBlackout = false) {
     }
   }
   lampCandActive.sort((a, b) => a.dSq - b.dSq);
+  const dtL = lampSmoothLastTime < 0 ? 1 : Math.min(0.1, Math.max(0.001, time - lampSmoothLastTime));
+  lampSmoothLastTime = time;
+  const poolLerp = Math.min(1, dtL * 7.5);
   for (let i = 0; i < lampLightPool.length; i++) {
     const pl = lampLightPool[i];
     const c = lampCandActive[i];
     if (c && c.dSq < 256) {
       const dist = Math.sqrt(c.dSq);
-      const fade = dist > 11 ? Math.max(0, 1 - (dist - 11) / 5) : 1;
-      pl.position.copy(c.pos);
-      pl.color.copy(c.color);
-      pl.distance = c.distance;
-      pl.intensity = c.intensity * fade;
+      const fade = dist > 10 ? Math.max(0, 1 - (dist - 10) / 6) : 1;
+      const targetI = c.intensity * fade;
+      if (pl.userData.curPos !== c.pos) {
+        if (pl.intensity > 0.12 && pl.userData.curPos) {
+          // Плавно гасим старый слот перед перепрыгиванием на новый источник
+          pl.intensity = Math.max(0, pl.intensity - dtL * 7.0);
+          continue;
+        }
+        pl.userData.curPos = c.pos;
+        pl.position.copy(c.pos);
+        pl.color.copy(c.color);
+        pl.distance = c.distance;
+        pl.intensity = targetI * 0.25;
+      } else {
+        pl.position.copy(c.pos);
+        pl.color.lerp(c.color, poolLerp);
+        pl.distance += (c.distance - pl.distance) * poolLerp;
+        pl.intensity += (targetI - pl.intensity) * poolLerp;
+      }
     } else {
-      pl.intensity = 0;
+      pl.intensity = Math.max(0, pl.intensity - dtL * 6.0);
+      if (pl.intensity <= 0.01) pl.userData.curPos = null;
     }
   }
 }
@@ -2489,10 +2521,10 @@ function updateFlashlight(dt, time) {
     updateBatteryHUD();
   }
 
-  let intensity = game.flashlightOn ? 15.5 : 0;
+  let intensity = game.flashlightOn ? 16.5 : 0;
   if (game.flashlightOn && game.battery < 0.22) {
     const fl = Math.sin(time * 38) * Math.sin(time * 13.7);
-    intensity = fl > -0.25 ? 9.6 * (0.4 + game.battery * 2.5) : 0.45;
+    intensity = fl > -0.25 ? 10.2 * (0.4 + game.battery * 2.5) : 0.45;
   }
 
   // Наводки от «Эха» на фонарь при сближении (< 5.5 м)
@@ -2540,11 +2572,15 @@ function updateFlashlight(dt, time) {
     bounceTargetTmp.copy(flashPosTmp).addScaledVector(flashDirCur, bounceDist);
     bounceTargetTmp.y = Math.max(0.35, Math.min(2.95, bounceTargetTmp.y));
     const closeness = Math.max(0, 1 - (hitDist - 0.6) / 4.2);
-    const targetBounce = Math.min(1.42, (intensity / 15.5) * (0.42 + closeness * 0.92));
+    const targetBounce = Math.min(1.48, (intensity / 16.5) * (0.38 + closeness * 0.96));
     nearGlow.intensity += (targetBounce - nearGlow.intensity) * Math.min(1, dt * 8);
+    // Тёплый отскок от ближней стены/пола и холодный в открытом коридоре
+    bounceColorTmp.copy(bounceColorCool).lerp(bounceColorWarm, Math.min(1, 0.25 + closeness * 0.75));
+    nearGlow.color.lerp(bounceColorTmp, Math.min(1, dt * 6));
   } else {
     bounceTargetTmp.copy(camera.position);
-    nearGlow.intensity += (0.24 - nearGlow.intensity) * Math.min(1, dt * 6);
+    nearGlow.intensity += (0.20 - nearGlow.intensity) * Math.min(1, dt * 6);
+    nearGlow.color.lerp(bounceColorCool, Math.min(1, dt * 4));
   }
   nearGlow.position.lerp(bounceTargetTmp, Math.min(1, dt * 10));
 
@@ -2565,7 +2601,7 @@ function updateFlashlight(dt, time) {
   if (game.fullBright) {
     renderer.toneMappingExposure = 1.35 * settings.gamma;
   } else {
-    renderer.toneMappingExposure = 0.90 * settings.gamma * curExposureMult;
+    renderer.toneMappingExposure = 0.94 * settings.gamma * curExposureMult;
   }
 
   flashLookTmp.copy(flashPosTmp).addScaledVector(flashDirCur, 6);
@@ -3133,10 +3169,37 @@ async function bootstrap() {
 
   setLoadProgress(12, 'Освещение и среда');
   await nextFrame();
+  // Собственная индустриальная среда для PBR-отражений (лужи, ржавый металл, эмаль) вместо яркой белой студии RoomEnvironment
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0b0e10);
+  const envGeo = new THREE.BoxGeometry(10, 4, 10);
+  const envRoomMat = new THREE.MeshBasicMaterial({ color: 0x161b1c, side: THREE.BackSide });
+  const envStripMat = new THREE.MeshBasicMaterial({ color: 0x9bb0a8 });
+  const envEmergencyMat = new THREE.MeshBasicMaterial({ color: 0x6b2820 });
+  const envFloorMat = new THREE.MeshBasicMaterial({ color: 0x26201a });
+  const envRoom = new THREE.Mesh(envGeo, envRoomMat);
+  const envFloor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), envFloorMat);
+  envFloor.rotation.x = -Math.PI * 0.5;
+  envFloor.position.y = -1.98;
+  const envStripA = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.9), envStripMat);
+  envStripA.rotation.x = Math.PI * 0.5;
+  envStripA.position.set(0, 1.97, -1.8);
+  const envStripB = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.8), envEmergencyMat);
+  envStripB.rotation.x = Math.PI * 0.5;
+  envStripB.position.set(0, 1.97, 2.2);
+  envScene.add(envRoom, envFloor, envStripA, envStripB);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.06).texture;
-  scene.environmentIntensity = 0.06;
+  scene.environment = pmrem.fromScene(envScene, 0.045).texture;
+  scene.environmentIntensity = 0.15;
   pmrem.dispose();
+  envGeo.dispose();
+  envFloor.geometry.dispose();
+  envStripA.geometry.dispose();
+  envStripB.geometry.dispose();
+  envRoomMat.dispose();
+  envStripMat.dispose();
+  envEmergencyMat.dispose();
+  envFloorMat.dispose();
   flashlight.map = createFlashlightGoboTexture();
 
   setLoadProgress(28, 'Текстуры стен');

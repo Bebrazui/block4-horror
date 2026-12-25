@@ -1703,14 +1703,29 @@ export function buildLevel(scene, stage = 1) {
       map: lightConeTex,
       color: colorHex,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.13,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 1.55, 2.75, 16, 1, true), coneMat);
-    cone.position.set(0, -1.68, 0);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 1.65, 2.85, 16, 1, true), coneMat);
+    cone.position.set(0, -1.72, 0);
     lampRoot.add(cone);
+
+    // Мягкий отблеск на полу под каждой лампой (работает даже для дальних ламп вне пула из 3 PointLight!)
+    const poolFloorMat = new THREE.MeshBasicMaterial({
+      map: lightHaloTex,
+      color: colorHex,
+      transparent: true,
+      opacity: 0.085,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const poolFloor = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), poolFloorMat);
+    poolFloor.rotation.x = -Math.PI * 0.5;
+    poolFloor.position.set(0, -WALL_H + 0.017, 0);
+    lampRoot.add(poolFloor);
+    officeDisposableMats.push(poolFloorMat);
 
     levelGroup.add(lampRoot);
 
@@ -1726,6 +1741,7 @@ export function buildLevel(scene, stage = 1) {
       bulbMat,
       haloMat,
       coneMat,
+      poolFloorMat,
       baseColor: new THREE.Color(colorHex),
       offColor: new THREE.Color(0x161614),
       flicker,
@@ -1736,26 +1752,27 @@ export function buildLevel(scene, stage = 1) {
   };
 
   if (stage === 1) {
-    addCeilingLamp(1, 1, 0x8f2e26, 2.5, 11, false);
-    addCeilingLamp(6, 1, 0x949186, 2.6, 12, true);
-    addCeilingLamp(11, 1, 0x84897e, 2.2, 10, true);
-    addCeilingLamp(2, 5, 0x8d897c, 2.3, 11, true);
-    addCeilingLamp(6, 5, 0x989382, 2.8, 12, true);
-    addCeilingLamp(10, 5, 0x83887d, 2.1, 10, false);
-    addCeilingLamp(1, 9, 0x868276, 2.1, 10, true);
-    addCeilingLamp(6, 9, 0x8d897c, 2.4, 11, false);
-    addCeilingLamp(11, 9, 0x8f2e26, 2.7, 11, false);
+    // Разнообразная кинематографичная палитра: аварийный красный, холодный люминесцентный и тёплый янтарный у перекрёстков
+    addCeilingLamp(1, 1, 0xa83226, 3.6, 10, false);
+    addCeilingLamp(6, 1, 0xa4b8ad, 3.8, 11, true);
+    addCeilingLamp(11, 1, 0xc4a474, 3.5, 10, true);
+    addCeilingLamp(2, 5, 0x90a8a0, 3.4, 10, true);
+    addCeilingLamp(6, 5, 0xb8a27c, 4.1, 11, true);
+    addCeilingLamp(10, 5, 0x8ea4a2, 3.2, 9.5, false);
+    addCeilingLamp(1, 9, 0x9ea898, 3.3, 9.5, true);
+    addCeilingLamp(6, 9, 0x96aca6, 3.6, 10.5, false);
+    addCeilingLamp(11, 9, 0xb23426, 4.0, 10.5, false);
   } else {
-    // Лампы 2-го этажа: центральная колонна на (6,5) не перекрывается
-    addCeilingLamp(1, 1, 0x84897e, 2.3, 11, true);
-    addCeilingLamp(6, 1, 0x8e989c, 2.8, 12, false);
-    addCeilingLamp(11, 1, 0x84897e, 2.3, 11, true);
-    addCeilingLamp(5, 5, 0x949186, 2.6, 12, true);
-    addCeilingLamp(7, 5, 0x8d897c, 2.6, 12, false);
-    addCeilingLamp(1, 5, 0x868276, 2.2, 10, true);
-    addCeilingLamp(11, 5, 0x83887d, 2.2, 10, false);
-    addCeilingLamp(1, 9, 0x8d897c, 2.3, 11, true);
-    addCeilingLamp(11, 9, 0x8f2e26, 2.6, 11, false);
+    // Лампы 2-го этажа: холоднее, контрастнее, центральная колонна на (6,5) не перекрывается
+    addCeilingLamp(1, 1, 0x8ca8ae, 3.6, 10.5, true);
+    addCeilingLamp(6, 1, 0xa0bcc8, 4.2, 11.5, false);
+    addCeilingLamp(11, 1, 0x8ca8ae, 3.6, 10.5, true);
+    addCeilingLamp(5, 5, 0xa4b6b2, 3.8, 11, true);
+    addCeilingLamp(7, 5, 0xb4a482, 3.7, 11, false);
+    addCeilingLamp(1, 5, 0x869ea6, 3.4, 9.5, true);
+    addCeilingLamp(11, 5, 0x869ea6, 3.4, 9.5, false);
+    addCeilingLamp(1, 9, 0x96a8aa, 3.5, 10, true);
+    addCeilingLamp(11, 9, 0xac3426, 3.9, 10.5, false);
   }
 
   const addBoxProp = (wx, wz, w, h, d, mat, withCollider = true) => {
